@@ -81,7 +81,7 @@ QUERIES = [
         """,
     ),
     # ------------------------------------------------------------------
-    # Use Case 2 - Reporting coverage and comparability
+    # Use Case 2 - Evaluation coverage
     # ------------------------------------------------------------------
     (
         "CQ5 - Experimental parameters: how often reported vs missing across papers",

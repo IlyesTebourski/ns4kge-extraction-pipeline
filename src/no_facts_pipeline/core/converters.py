@@ -285,6 +285,46 @@ def dedup_configs(configs: list[dict]) -> list[dict]:
     return list(best.values())
 
 
+# ─── VALIDATION-INFORMED CORRECTIONS (BLOCKLIST) ─────────────────────────────
+# Entities flagged as false positives by the deterministic precision validation
+# (see ns4kge-kg/validation). Conservative policy:
+#   * only unambiguous artefacts / wrong-type / malformed-compound entries are
+#     listed here — real entities that merely failed verbatim matching, and
+#     inferred baselines (uniform/bernoulli/random), are deliberately KEPT;
+#   * removing a blocked entity from an OPTIONAL slot (KGEModel / NSMethod) or a
+#     mention/proposed list is SHACL-safe and never drops a Configuration;
+#   * a blocked entity in a REQUIRED slot (Dataset / Metric) would make the
+#     Configuration SHACL-invalid, so the whole Configuration is dropped.
+# Keyed by (article_slug, entity_kind) -> {normalized_uri, ...}. URIs are the
+# output of uri()/kge_uri()/ns_uri() for the corresponding slot.
+BLOCKLIST: dict[tuple[str, str], set[str]] = {
+    # Malformed compounds / wrong-type entries extracted as KGE models.
+    ("gibbsns",     "kge-model"): {"kge-eml-gns"},
+    ("igan",        "kge-model"): {"transe-a-lstm"},
+    ("gndn",        "kge-model"): {"knowledge-completion-gan"},   # actually an NS method
+    ("truncatedns", "kge-model"): {"truncated-negative-sampling"},  # actually an NS method
+    ("stc",         "kge-model"): {
+        "transe-stc-tce", "transe-tce", "transr-stc-tce", "transr-tce",
+        "tkrl-rhe-stc", "tkrl-rhe-stc-tce", "tkrl-whe-stc", "tkrl-whe-stc-tce",
+    },
+}
+
+
+def is_blocked(slug: str, kind: str, u: str) -> bool:
+    """True if entity URI `u` (kind in {dataset, metric, kge-model, ns-method})
+    is blocklisted for article `slug`."""
+    return bool(u) and u in BLOCKLIST.get((slug, kind), frozenset())
+
+
+def config_dropped(slug: str, cfg: dict) -> bool:
+    """A Configuration is dropped only when a blocked entity occupies a slot that
+    SHACL requires (Dataset or Metric). Optional-slot blocks are handled inline."""
+    return (
+        is_blocked(slug, "dataset", uri(cfg.get("Dataset", "")))
+        or is_blocked(slug, "metric", uri(cfg.get("Metric", "")))
+    )
+
+
 # ─── JSON MERGE ──────────────────────────────────────────────────────────────
 
 def merge_jsons(json1: dict, json2: dict) -> dict:
@@ -333,11 +373,18 @@ def json_to_ttl(merged: dict, slug: str) -> str:
     art          = merged.get("Article", {})
     proposed_ns  = ns_uri(merged.get("proposedNSMethod", ""))
     proposed_kge = kge_uri(merged.get("proposedKGEModel", ""))
-    mentioned_ns = list(filter(None, (ns_uri(m) for m in merged.get("mentionedNSMethods", []))))
-    mentioned_kge = list(filter(None, (kge_uri(m) for m in merged.get("mentionedKGEModels", []))))
+    if is_blocked(slug, "ns-method", proposed_ns):
+        proposed_ns = ""
+    if is_blocked(slug, "kge-model", proposed_kge):
+        proposed_kge = ""
+    mentioned_ns = [k for k in filter(None, (ns_uri(m) for m in merged.get("mentionedNSMethods", [])))
+                    if not is_blocked(slug, "ns-method", k)]
+    mentioned_kge = [k for k in filter(None, (kge_uri(m) for m in merged.get("mentionedKGEModels", [])))
+                     if not is_blocked(slug, "kge-model", k)]
     exp          = merged.get("Experimentation", {})
     proto        = exp.get("TrainingProtocol", {})
-    configs      = dedup_configs(exp.get("Configurations", []))
+    configs      = [c for c in dedup_configs(exp.get("Configurations", []))
+                    if not config_dropped(slug, c)]
 
 # ── Article ───────────────────────────────────────────────────────────────
     article = article_ref(slug)
@@ -469,12 +516,13 @@ def json_to_ttl(merged: dict, slug: str) -> str:
         if cfg.get("Metric"):  add(f'{cid} ns4kge:hasMetric  {entity_ref("metric", cfg["Metric"])} .')
         if cfg.get("KGEModel"):
             k = kge_uri(cfg["KGEModel"])
-            declare_kge(k)
-            add(f'{cid} ns4kge:hasKGEModel {entity_ref("kge-model", k)} .')
+            if k and not is_blocked(slug, "kge-model", k):
+                declare_kge(k)
+                add(f'{cid} ns4kge:hasKGEModel {entity_ref("kge-model", k)} .')
         ns = cfg.get("NSMethod", "")
         if ns and ns != "Unknown":
             k = ns_uri(ns)
-            if k:
+            if k and not is_blocked(slug, "ns-method", k):
                 declare_ns(k)
                 add(f'{cid} ns4kge:hasNSMethod {entity_ref("ns-method", k)} .')
         if cfg.get("result") is not None:
