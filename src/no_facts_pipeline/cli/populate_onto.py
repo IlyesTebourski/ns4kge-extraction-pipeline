@@ -64,9 +64,11 @@ def populate(
     output_dir: str | Path = "../ns4kge-kg/per_article",
     ontology: str | Path = "../ns4kge-ontology/ontology/ns4kge_ontology.ttl",
     out: str | Path = "../ns4kge-kg/kg/ns4kge_populated.ttl",
+    links: str | Path = "../ns4kge-kg/links/external_links.ttl",
 ) -> Path:
     output_dir = Path(output_dir)
     ontology = Path(ontology)
+    links = Path(links)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -90,6 +92,15 @@ def populate(
             + ontology_body
         )
 
+    links_body = load_ontology_body(links)
+    if links_body:
+        sections.append(
+            "##############################################################\n"
+            "#  EXTERNAL LINKS (VoID source-KG alignments, etc.)\n"
+            "##############################################################\n\n"
+            + links_body
+        )
+
     for filepath in article_files:
         slug = slug_from_path(filepath)
         body = strip_prefixes(filepath.read_text(encoding="utf-8"))
@@ -111,9 +122,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", "--output_dir", default="../ns4kge-kg/per_article")
     parser.add_argument("--ontology", default="../ns4kge-ontology/ontology/ns4kge_ontology.ttl")
+    parser.add_argument("--links", default="../ns4kge-kg/links/external_links.ttl")
     parser.add_argument("--out", default="../ns4kge-kg/kg/ns4kge_populated.ttl")
     args = parser.parse_args()
-    populate(output_dir=args.output_dir, ontology=args.ontology, out=args.out)
+    populate(output_dir=args.output_dir, ontology=args.ontology, out=args.out, links=args.links)
 
 
 if __name__ == "__main__":
