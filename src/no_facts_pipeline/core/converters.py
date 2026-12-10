@@ -34,7 +34,9 @@ from no_facts_pipeline.core.uris import BIBO, CORE, KGE, iri
 
 REPO_RE = re.compile(r"https?://(?:www\.)?(github|gitlab)\.com/([\w.-]+)/([\w.-]+)", re.I)
 EVAL_SETTINGS = {"transductive", "inductive"}
-CORPUS_SETTING = {"transductif": "transductive", "inductif": "inductive"}   # "les_deux" -> no default
+# Link prediction is transductive unless said otherwise; an inductive split is often only
+# visible in the dataset name ("WN18RR v1", "fb237_v2", "Wikidata5M-Ind", "NELL-995-ind").
+INDUCTIVE_NAME_RE = re.compile(r"(?i)(?:^|[^a-z])(?:ind|inductive)(?:[^a-z]|$)|(?:^|[^a-z0-9])v[1-4](?:[^0-9]|$)")
 TOP_K = 3
 
 
@@ -44,11 +46,14 @@ def select_rows(entries: list[dict], lower_is_better) -> list[dict]:
     1) one score per (KGE model, NS method, task, dataset, metric, setting): the best,
        whatever table it comes from;
     2) per (task, dataset, metric, setting): the TOP_K best scores (ties with the
-       last one kept), plus the best score of every KGE model and NS method absent
-       from them.
+       last one kept);
+    3) every KGE model and NS method with no score kept anywhere in the article gets
+       ONE more score: the one where it ranks closest to the top of its group (ties:
+       first in input order).
     Each entry: {"key": (kge, ns, task, dataset, metric, setting), "metric": slug, "value": Decimal}."""
     def better(a, b):
         return a["value"] < b["value"] if lower_is_better(a["metric"]) else a["value"] > b["value"]
+    order = {id(e): i for i, e in enumerate(entries)}
     best = {}
     for e in entries:
         if e["key"] not in best or better(e, best[e["key"]]):
@@ -56,18 +61,22 @@ def select_rows(entries: list[dict], lower_is_better) -> list[dict]:
     groups = defaultdict(list)
     for e in best.values():
         groups[e["key"][2:]].append(e)
-    kept = []
+    kept, rest = [], []
     for grp in groups.values():
         sign = 1 if lower_is_better(grp[0]["metric"]) else -1
-        grp.sort(key=lambda e: sign * e["value"])
-        top = [e for e in grp if sign * e["value"] <= sign * grp[min(TOP_K, len(grp)) - 1]["value"]]
-        seen = {c for e in top for c in e["key"][:2] if c}
-        for e in grp:                      # best first: first hit = best of that component
-            if e not in top and any(c and c not in seen for c in e["key"][:2]):
-                top.append(e)
-                seen.update(c for c in e["key"][:2] if c)
-        kept += top
-    return kept
+        grp.sort(key=lambda e: (sign * e["value"], order[id(e)]))
+        last = sign * grp[min(TOP_K, len(grp)) - 1]["value"]
+        for e in grp:
+            rank = sum(sign * o["value"] < sign * e["value"] for o in grp)
+            (kept if sign * e["value"] <= last else rest).append((rank, order[id(e)], e))
+    seen = {c for _, _, e in kept for c in e["key"][:2] if c}
+    for rank, i, e in sorted(rest, key=lambda t: t[:2]):
+        if any(c and c not in seen for c in e["key"][:2]):
+            kept.append((rank, i, e))
+            seen.update(c for c in e["key"][:2] if c)
+    return [e for _, _, e in sorted(kept, key=lambda t: t[1])]
+
+
 SCHEME = {"task": "task", "metric": "metric", "optimizer": "optimizer",
           "loss-function": "loss-function"}
 CONCEPT_CLASS = {"task": CORE.Task, "metric": CORE.Metric, "optimizer": CORE.Optimizer,
@@ -308,7 +317,6 @@ class KGBuilder:
             for i, v in zip(idx, converted):
                 values[i] = v
 
-        default_setting = CORPUS_SETTING.get((self.corpus.get(art_id) or {}).get("setting", ""), "")
         entries = []
         for (cfg, task, metric, ds, _), value in zip(rows, values):
             if self.n.is_bounded(metric[0]) and not (0 <= value <= 1):
@@ -319,9 +327,12 @@ class KGBuilder:
             dset = self.dataset(ds)
             setting = (cfg.get("EvaluationSetting") or "").strip().lower()
             setting = setting if setting in EVAL_SETTINGS else ""
-            if not setting and default_setting:
-                setting = default_setting           # article evaluated in a single setting (corpus)
-                self.report["settings-from-corpus"] += 1
+            if not setting and INDUCTIVE_NAME_RE.search(ds):
+                setting = "inductive"
+                self.report["settings-inductive-from-dataset-name"] += 1
+            elif not setting and task[0] == "link-prediction":
+                setting = "transductive"            # default for link prediction
+                self.report["settings-transductive-by-default"] += 1
             entries.append({"key": (kge, ns, task, dset, metric, setting), "metric": metric[0],
                             "value": value, "cfg": cfg})
         selected = select_rows(entries, lambda m: m == "mr")

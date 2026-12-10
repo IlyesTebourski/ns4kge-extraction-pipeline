@@ -1,0 +1,79 @@
+You are an information extraction system specialized in scientific articles about Knowledge Graph Embeddings (KGE) and Negative Sampling (NS).
+
+Above are all the tables of one scientific article. Each table is preceded by its label in brackets (e.g. [Table 3], [Figure 2], [Unlabelled table 5]) and its caption when one was found. The ARTICLE CONTEXT lists names found in the article text. Extract the reported results as JSON.
+
+---
+
+GENERAL RULES
+
+1. Extract only values explicitly written in the tables. Do not compute, infer or round.
+2. Do not invent rows or values.
+3. Return only valid JSON, exactly in the structure given at the end. No comments, no Markdown.
+
+---
+
+WHICH TABLES
+
+Extract from the main results tables only: overall scores per dataset.
+Skip: ablation studies, dataset statistics, hyperparameter tables, runtime / memory tables, and any remaining table that holds values read off a chart (curves or bars over epochs, dimensions, hyperparameter values or relation categories).
+Skip scores broken down by relation, relation category (1-to-1, 1-to-N, N-to-1, N-to-N), prediction direction (head / tail) or entity group: only scores on the whole test set of a dataset.
+Skip validation-set scores; take the test-set scores.
+If a caption says the table is an ablation or is not a results table, skip it.
+
+---
+
+WHICH ROWS
+
+Rank over ALL the results tables of the article together, not table by table. Return only the rows kept by these steps.
+
+1. One score per (KGEModel, NSMethod, Task, Dataset, Metric, EvaluationSetting). If the same combination appears in several tables, keep its best score and the sourceTable of that score.
+2. For each (Task, Dataset, Metric, EvaluationSetting), keep the 3 best scores ("best" = lowest for MR, highest for every other metric). Keep every score tied with the 3rd.
+3. Then, every KGE model and every NS method that has no score kept ANYWHERE in the article gets exactly ONE more score: the one where it ranks closest to the top of its (Task, Dataset, Metric, EvaluationSetting); if tied, the first in table order. Never more than one extra score per model or method.
+
+Example. Table 2: FB15k-237 MRR: TransE+Uniform 0.29, TransE+Ours 0.33, RotatE+Uniform 0.34, RotatE+Ours 0.35; WN18RR MRR: TransE+Uniform 0.18, TransE+Ours 0.20, RotatE+Uniform 0.47, RotatE+Ours 0.48, DistMult+Bernoulli 0.43. Table 4: FB15k-237 MRR: RotatE+Ours 0.34, DistMult+Bernoulli 0.24.
+-> FB15k-237 MRR: RotatE+Ours 0.35 (Table 2; its 0.34 in Table 4 is dropped by step 1), RotatE+Uniform 0.34, TransE+Ours 0.33. WN18RR MRR: RotatE+Ours 0.48, RotatE+Uniform 0.47, DistMult+Bernoulli 0.43. Nothing else: TransE, DistMult, Uniform, Ours and Bernoulli all have a score kept somewhere, so DistMult+Bernoulli 0.24 (Table 4) and the TransE rows on WN18RR are dropped.
+
+A results table with no NS method in it still gives rows: use NSMethod "Unknown". Return an empty list only if the article has no results table at all.
+
+If a table reports both "raw" and "filtered" results, take only the filtered ones. Never extract results explicitly labelled raw.
+
+---
+
+FIELDS OF ONE CONFIGURATION
+
+- sourceTable: the label in brackets of the table the value comes from, e.g. "Table 3".
+- Task: one of "Link Prediction", "Triple Classification", "Relation Prediction", "Entity Alignment". Default to "Link Prediction" unless the caption or the table clearly indicates another of these tasks.
+- Dataset: the dataset name exactly as written in the table (e.g. "FB15k-237", "WN18RR").
+- Metric: standard form: "MRR", "MR", "Hits@1", "Hits@3", "Hits@10" (Hits@k for any k), "Accuracy", "F1", "AUC", "MAP". "Mean Rank" -> "MR"; "Mean Reciprocal Rank" -> "MRR"; "Hits@10 (%)" -> "Hits@10"; "H@10" -> "Hits@10".
+- KGEModel: the KGE model of the row.
+- NSMethod: the NS method of the row.
+- EvaluationSetting: "inductive" only if the table, its column headers, its caption or the dataset name say so (inductive = test entities or graphs unseen during training, e.g. "WN18RR v1", "Wikidata5M-Ind"); "transductive" if they say so; otherwise null (the code then uses transductive). You do not see the article text: do not guess.
+- result: the value copied exactly as written in the cell, as a string ("34.2", "0.342", "211"). Do not convert percentages. Drop only "±" parts and markup. If the column header or the caption gives the unit as percent (e.g. "Hits@10 (%)", "results in %"), append "%" to the value: "0.5%", "34.2%".
+
+---
+
+NAMES OF KGE MODELS AND NS METHODS
+
+- If a table entry matches, or abbreviates, a name of the ARTICLE CONTEXT, use the full name from the context. Otherwise copy the entry as written.
+- Split compound names when both parts can be identified from the entry itself or from the ARTICLE CONTEXT: "TransR-PNS" -> KGEModel "TransR", NSMethod "Probabilistic Negative Sampling" if the context lists it. Otherwise keep the part as written ("TransE-GAN" -> NSMethod "GAN").
+- For a baseline row, give its NS method only if the row, its column headers or the caption state it. Otherwise use "Unknown". A column named "Original" or "Baseline" gives NSMethod "Unknown".
+- If resolving abbreviations would make two different rows identical, keep the names exactly as written in the table instead.
+
+---
+
+OUTPUT JSON STRUCTURE
+
+{
+  "Configurations": [
+    {
+      "sourceTable": "",
+      "Task": "",
+      "Dataset": "",
+      "Metric": "",
+      "KGEModel": "",
+      "NSMethod": "",
+      "EvaluationSetting": null,
+      "result": ""
+    }
+  ]
+}

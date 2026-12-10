@@ -9,7 +9,7 @@ DOI: TODO (Zenodo, on release).
 ## Contents
 - `src/no_facts_pipeline/core/`: loading of parsed articles (`loaders.py`), normalisation (`normalize.py`), LLM calls (`llm.py`), JSON parsing (`parsers.py`), JSON → RDF conversion (`converters.py`).
 - `src/no_facts_pipeline/cli/`: `extract`, `report`, `build_kg`, `validate`, `query`.
-- `prompts/`: versioned prompts (`body_v3.0.txt`, `tables_v3.0.txt`) and `PROMPTS_CHANGELOG.md`.
+- `prompts/`: versioned prompts (`body_v3.1.txt`, `tables_v3.1.txt`; earlier versions kept) and `PROMPTS_CHANGELOG.md`.
 - `models/`: one JSON file per extraction model (provider, exact model id, generation parameters).
 - `normalization/aliases.json`: dataset regexes, aliases of KGE models and NS methods, NS categories and KGE families.
 - `data/figure_tables.json`: tables of each article that the parsing control classifies as charts converted into tables (positions only, with the SHA-256 of the `.md`); built by `scripts/figure_tables.py`.
@@ -23,8 +23,8 @@ The repository does not redistribute the text of the source articles.
 1. **Input**: articles parsed to Markdown (LlamaParse, tables as HTML), one `<ID>.md` per article, plus the corpus table (title, year, DOI, OpenAlex id). Article metadata comes from that table, never from the LLM.
 2. **Two LLM streams per article**:
    - `body`: text without tables and without the reference list (appendices kept), followed by the tables whose caption announces hyperparameters → proposed / mentioned KGE models and NS methods, reported training settings, code repository;
-   - `tables`: the results tables only. Removed in code before the call: tables built from charts (`data/figure_tables.json`, `loaders.is_chart`) and tables whose caption says they are not results (dataset statistics, ablations, examples, and hyperparameter / time / memory / size tables unless the caption also announces results; `loaders.not_results_reason`). Each table is headed by its label (`[Table 3]`, captions such as `TABLE IV` recognised) and caption, plus the names found by the body stream → configurations (task, dataset, metric, KGE model, NS method, evaluation setting, result, source table). For each (task, dataset, metric, evaluation setting) the prompt keeps the 3 best results plus the best result of every other model and method (a scope choice: not every row of every table); the conversion applies the same rule again, so the selection does not depend on the model.
-3. **Conversion** (deterministic): names normalised with the SKOS vocabulary of the ontology and `aliases.json`; percentages converted to proportions per (table, bounded metric); evaluation setting taken from the corpus table when the article uses a single one and the table does not say; super-properties and property chains materialised; every rejected item and every unknown name written to a report.
+   - `tables`: the results tables only. Removed in code before the call: tables built from charts (`data/figure_tables.json`, `loaders.is_chart`) and tables whose caption says they are not results (dataset statistics, ablations, examples, and hyperparameter / time / memory / size tables unless the caption also announces results; `loaders.not_results_reason`). Each table is headed by its label (`[Table 3]`, captions such as `TABLE IV` recognised) and caption, plus the names found by the body stream → configurations (task, dataset, metric, KGE model, NS method, evaluation setting, result, source table). Only overall scores per dataset (no per-relation or validation scores). For each (task, dataset, metric, evaluation setting) the prompt keeps the 3 best results; then every model and method with no result kept anywhere in the article gets one result, where it ranks best (a scope choice that bounds the output: not every row of every table); the conversion applies the same rule again, so the selection does not depend on the model.
+3. **Conversion** (deterministic): names normalised with the SKOS vocabulary of the ontology and `aliases.json`; percentages converted to proportions per (table, bounded metric); evaluation setting: inductive when the table or the dataset name says so (`WN18RR v1`, `Wikidata5M-Ind`), otherwise transductive for link prediction; super-properties and property chains materialised; every rejected item and every unknown name written to a report.
 4. **Validation**: SHACL shapes of the ontology, without inference.
 
 ## Setup
@@ -41,12 +41,12 @@ uv run nofacts-extract PATH/TO/md --model models/sonnet-5-5.json --runs-dir ../n
     --parse-log PATH/TO/parse_log.csv --workers 4 [--articles A004 A005]
 
 # 1b. Report, deterministic (no LLM call); several runs = comparison between models.
-uv run nofacts-report ../ns4kge-kg/runs/sonnet-5-5_v3.0 [../ns4kge-kg/runs/gemma-4-31b_v3.0 ...] \
+uv run nofacts-report ../ns4kge-kg/runs/sonnet-5-5_v3.1 [../ns4kge-kg/runs/gemma-4-31b_v3.1 ...] \
     [--gold PATH/TO/gold]
 
 # 2. Knowledge graph from one or several runs (a configuration found by several runs is one node
 #    with several prov:wasGeneratedBy).
-uv run nofacts-build-kg --runs ../ns4kge-kg/runs/sonnet-5-5_v3.0 --corpus PATH/TO/inclus_217.csv \
+uv run nofacts-build-kg --runs ../ns4kge-kg/runs/sonnet-5-5_v3.1 --corpus PATH/TO/inclus_217.csv \
     --out ../ns4kge-kg/kg/ns4kge_kg.ttl
 
 # 3. SHACL validation (exit code 1 if the graph does not conform)
@@ -67,7 +67,7 @@ A run folder `runs/<model>_v<prompt version>/` contains:
 - progress, LLM time, tokens (reasoning included), cost, and their projection to the whole corpus;
 - validity per call: JSON valid, schema compliant, complete / truncated, refusals, API errors;
 - grounding (proxy for hallucinations): extracted score present in the table it cites, cited table among those sent, dataset and names present in the article, training values and repository URLs present in the text; every item not found is listed in `to_check.csv`;
-- conversion to the KG: configurations kept, removed by the selection rule, percentages converted, settings taken from the corpus, rejections by reason, names unknown to the normalisation;
+- conversion to the KG: configurations kept, removed by the selection rule, percentages converted, settings set by default or from the dataset name, empty extractions although the article has results tables, rejections by reason, names unknown to the normalisation;
 - results tables sent to the model with no configuration extracted from them;
 - with several runs: agreement on the KG items (n/N runs), share supported by another run, recall relative to the consensus (items found by at least 2 runs), same configuration with different scores; with `--gold` (hand-checked outputs, same layout as a run), precision, recall and F1.
 

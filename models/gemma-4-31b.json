@@ -9,8 +9,23 @@
   "temperature": 0,
   "seed": 0,
   "extra_body": {
-    "provider": {"only": ["parasail/fp8"], "allow_fallbacks": false, "require_parameters": true},
-    "reasoning": {"effort": "low"},
-    "usage": {"include": true}
-  }
+    "provider": {
+      "only": [
+        "makora/fp8",
+        "parasail/fp8",
+        "deepinfra/fp8/flex",
+        "deepinfra/fp8/priority"
+      ],
+      "sort": "throughput",
+      "allow_fallbacks": true,
+      "require_parameters": true
+    },
+    "reasoning": {
+      "effort": "low"
+    },
+    "usage": {
+      "include": true
+    }
+  },
+  "note": "Gemma 4 31B in fp8 on every OpenRouter endpoint that takes 64k output tokens and a seed (2026-12-10): fastest first, falls back to the next one on error or rate limit. fp4 endpoints excluded (other quality), served_by logged per call."
 }

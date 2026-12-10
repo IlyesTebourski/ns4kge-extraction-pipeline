@@ -237,8 +237,25 @@ def test_select_rows_top3_ties_and_one_score_per_key():
             e("E", "x", "0.10"), e("F", "y", "0.05")]          # E, F and y absent from top: keep their best
     kept = {(r["key"][0], str(r["value"])) for r in select_rows(rows, lambda m: m == "mr")}
     assert kept == {("A", "0.35"), ("B", "0.33"), ("C", "0.32"), ("D", "0.32"), ("E", "0.10"), ("F", "0.05")}
-    mr = [e("A", "x", "200", "mr"), e("B", "x", "100", "mr")]
-    assert [str(r["value"]) for r in select_rows(mr, lambda m: m == "mr")][0] == "100"
+    mr = [e("A", "x", "200", "mr"), e("A", "x", "100", "mr")]   # MR: lower is better
+    assert [str(r["value"]) for r in select_rows(mr, lambda m: m == "mr")] == ["100"]
+
+
+def test_select_rows_extra_score_once_per_article():
+    """Step 3 is over the whole article: a model kept in one group is not added again
+    elsewhere; a model kept nowhere gets ONE score, where it ranks best."""
+    from decimal import Decimal as D
+    from no_facts_pipeline.core.converters import select_rows
+    def e(kge, ds, v):
+        return {"key": (kge, "x", "lp", ds, "mrr", ""), "metric": "mrr", "value": D(v)}
+    rows = [e("A", "fb", "0.40"), e("B", "fb", "0.39"), e("C", "fb", "0.38"), e("D", "fb", "0.37"),
+            e("E", "fb", "0.10"),
+            e("D", "wn", "0.50"), e("A", "wn", "0.49"), e("B", "wn", "0.48"), e("E", "wn", "0.47"),
+            e("C", "wn", "0.20")]
+    kept = {(r["key"][0], r["key"][3]) for r in select_rows(rows, lambda m: m == "mr")}
+    # top-3 fb: A B C; top-3 wn: D A B; C and D already kept -> not added again;
+    # E kept nowhere: rank 3 (0-based) on wn beats rank 4 on fb -> one score, on wn
+    assert kept == {("A", "fb"), ("B", "fb"), ("C", "fb"), ("D", "wn"), ("A", "wn"), ("B", "wn"), ("E", "wn")}
 
 
 def test_body_stream_appends_hyperparameter_tables(tmp_path):

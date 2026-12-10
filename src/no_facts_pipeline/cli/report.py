@@ -212,7 +212,7 @@ def run_report(run_dir: Path, md_dir: Path, corpus: dict, vocab: Path, aliases: 
         returned[e.get("model_returned") or "–"] += 1
         stamps.append(e["timestamp_utc"])
 
-    rows, todo, uncited = [], [], {}
+    rows, todo, uncited, empty = [], [], {}, []
     totals = Counter()
     articles = sorted(set(per_art) | {p.name for p in run_dir.iterdir() if p.is_dir() and not p.name.startswith("_")})
     for art in articles:
@@ -232,6 +232,8 @@ def run_report(run_dir: Path, md_dir: Path, corpus: dict, vocab: Path, aliases: 
             cb = check_body(a, body, todo, ctx)
             ct, unc = check_tables(a, tables, todo, ctx)
             uncited[art] = unc
+            if ct["configs"] == 0 and unc:
+                empty.append(art)              # valid JSON, but nothing although results tables exist
             for f in BODY_NAME_FIELDS:
                 row[f] = len(body.get(f) or [])
             row["training_values"] = cb["settings"]
@@ -275,6 +277,7 @@ def run_report(run_dir: Path, md_dir: Path, corpus: dict, vocab: Path, aliases: 
                        "rejected_by_reason": dict(Counter(r["reason"] for r in b.rejected)),
                        "unknown_names": {k: sorted(v) for k, v in normalizer.unknown.items()}},
         "uncited_results_tables": {k: v for k, v in uncited.items() if v},
+        "empty_with_results_tables": empty,
         "_rows": rows, "_todo": todo, "_kg": kg_items(g), "_rejected": b.rejected,
     }
 
@@ -361,6 +364,10 @@ def write(reports: list[dict], cmp: dict | None, out: Path) -> None:
           pct(r["calls"].get("schema_ok", 0), r["calls"].get("calls", 0)),
           pct(r["calls"].get("complete", 0), r["calls"].get("calls", 0)), r["calls"].get("truncated", 0),
           r["calls"].get("refusals", 0), r["calls"].get("api_errors", 0)] for r in reports]), ""]
+    for r in reports:
+        if r["empty_with_results_tables"]:
+            L += [f"**Warning — {r['run_id']}: no configuration although the article has results tables: "
+                  + ", ".join(r["empty_with_results_tables"]) + "** (valid JSON, so not counted above).", ""]
     gr = lambda r, a, b: pct(r["grounding"].get(a, 0), r["grounding"].get(b, 0))
     L += ["## Grounding in the article (hallucination proxy)",
           "Share of extracted items found in what the model was given. An item not found is not "

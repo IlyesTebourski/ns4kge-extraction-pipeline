@@ -34,6 +34,7 @@ class ModelConfig:
     api_key_env: str | None = None
     extra: dict = field(default_factory=dict)        # extra top-level SDK parameters
     extra_body: dict = field(default_factory=dict)   # extra JSON fields (e.g. OpenRouter "provider")
+    note: str = ""                 # free text: why this configuration (not sent to the API)
     # list price in USD per million tokens {"input": x, "output": y}, used when the API
     # does not return the cost (Anthropic); OpenRouter returns the billed cost itself.
     price_usd_per_mtok: dict = field(default_factory=dict)
@@ -90,7 +91,8 @@ def _call_openai(cfg: ModelConfig, content: str) -> dict:
     from openai import OpenAI
 
     key = os.getenv(cfg.api_key_env or "OPENAI_API_KEY")
-    client = OpenAI(api_key=key, base_url=cfg.base_url)
+    # rate limits (429) and server errors are retried with backoff by the SDK
+    client = OpenAI(api_key=key, base_url=cfg.base_url, max_retries=6, timeout=1200)
     params: dict = {"model": cfg.model, "messages": [{"role": "user", "content": content}]}
     # OpenAI reasoning models take max_completion_tokens; compatible servers max_tokens.
     if cfg.provider == "openai":

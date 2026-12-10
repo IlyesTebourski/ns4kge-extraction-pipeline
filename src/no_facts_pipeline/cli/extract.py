@@ -219,7 +219,7 @@ def main() -> None:
     p.add_argument("--run-id")
     p.add_argument("--runs-dir", default="../ns4kge-kg/runs")
     p.add_argument("--prompt-dir", default=str(REPO / "prompts"))
-    p.add_argument("--prompt-version", default="3.0")
+    p.add_argument("--prompt-version", default="3.1")
     p.add_argument("--parse-log", default=None, help="corpus parse_log.csv (parser per article)")
     p.add_argument("--workers", type=int, default=1)
     args = p.parse_args()
