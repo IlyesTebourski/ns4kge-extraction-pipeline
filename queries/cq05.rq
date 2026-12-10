@@ -1,0 +1,18 @@
+# CQ5 - For each training parameter, in how many articles is it reported or missing?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?parameter (COUNT(DISTINCT ?reported) AS ?nbReported) (COUNT(DISTINCT ?article) - COUNT(DISTINCT ?reported) AS ?nbMissing) WHERE {
+  VALUES (?parameter ?p) {
+    ("learningRate" ns4kge:learningRate) ("epochs" ns4kge:epochs) ("batchSize" ns4kge:batchSize)
+    ("embeddingDimension" ns4kge-kge:embeddingDimension) ("nsRatio" ns4kge-kge:nsRatio)
+    ("optimizer" ns4kge:hasOptimizer) ("lossFunction" ns4kge:hasLossFunction) ("hardware" ns4kge:hardware)
+  }
+  ?article a ns4kge:Article .
+  OPTIONAL { ?article ns4kge:hasTrainingSettings ?ts . ?ts ?p ?v . BIND(?article AS ?reported) }
+}
+GROUP BY ?parameter
+ORDER BY DESC(?nbMissing)

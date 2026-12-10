@@ -11,6 +11,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Check out the ontology (vocabulary and SHACL shapes)
+        uses: actions/checkout@v4
+        with:
+          repository: IlyesTebourski/ns4kge-ontology
+          ref: v3
+          path: ns4kge-ontology
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -24,6 +31,8 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
+        env:
+          NS4KGE_ONTOLOGY: ${{ github.workspace }}/ns4kge-ontology
 
       - name: Build package
         run: uv build

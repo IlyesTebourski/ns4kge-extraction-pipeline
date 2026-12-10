@@ -1,0 +1,16 @@
+{
+  "name": "gemma-4-31b",
+  "provider": "openai-compatible",
+  "model": "google/gemma-4-31b-it",
+  "base_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPENROUTER_API_KEY",
+  "max_tokens": 64000,
+  "effort": null,
+  "temperature": 0,
+  "seed": 0,
+  "extra_body": {
+    "provider": {"only": ["parasail/fp8"], "allow_fallbacks": false, "require_parameters": true},
+    "reasoning": {"effort": "low"},
+    "usage": {"include": true}
+  }
+}

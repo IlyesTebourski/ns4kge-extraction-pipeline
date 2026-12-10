@@ -1,28 +1,288 @@
+"""Offline tests (no API call). Need the ontology repository next to this one,
+or NS4KGE_ONTOLOGY pointing to it."""
+
 import json
+import os
+import shutil
+import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from rdflib import Graph
+from rdflib.namespace import PROV
 
-from no_facts_pipeline.core import json_to_ttl, parse_json, uri
+from no_facts_pipeline.cli.validate import run_validation
+from no_facts_pipeline.core.converters import build, load_corpus
+from no_facts_pipeline.core.loaders import extract_tables, load_body, load_tables
+from no_facts_pipeline.core.normalize import Normalizer, format_decimal, to_proportions
+from no_facts_pipeline.core.parsers import parse_json
+from no_facts_pipeline.core.schema import check_body, check_tables
+from no_facts_pipeline.core.uris import CORE
+
+REPO = Path(__file__).parents[1]
+FIX = REPO / "tests" / "fixtures"
+ONTO = Path(os.getenv("NS4KGE_ONTOLOGY", REPO.parent / "ns4kge-ontology"))
+needs_onto = pytest.mark.skipif(not (ONTO / "ontology").is_dir(), reason="ontology repo not found")
 
 
-def test_parse_json_strips_markdown_fences():
+@pytest.fixture(scope="module")
+def norm():
+    return Normalizer(ONTO / "ontology" / "ns4kge-kge-vocab.ttl", REPO / "normalization" / "aliases.json")
+
+
+def test_parse_json():
     assert parse_json('```json\n{"ok": true}\n```') == {"ok": True}
-
-
-def test_parse_json_rejects_non_json():
+    assert parse_json('Here it is: {"a": 1} done') == {"a": 1}
     with pytest.raises(json.JSONDecodeError):
         parse_json("not json")
 
 
-def test_uri_normalizes_common_names():
-    assert uri("FB15K-237") == "fb15k-237"
-    assert uri("Hits@10 (%)") == "hits-10-percent"
+def test_loaders_keep_appendix_drop_references_and_label_tables():
+    md = FIX / "A999.md"
+    body = load_body(md)
+    assert "<table" not in body and "Bordes" not in body and "Appendix A" in body
+    labels = [t["label"] for t in extract_tables(md)]
+    assert labels == ["Table 2", "Table 4"]
 
 
-def test_json_to_ttl_from_fixture():
-    fixture = Path(__file__).parents[1] / "fixtures" / "synthetic_merged.json"
-    merged = json.loads(fixture.read_text(encoding="utf-8"))
-    ttl = json_to_ttl(merged, "synthetic")
-    assert "<article/synthetic> rdf:type ns4kge:Article ." in ttl
-    assert "<configuration/synthetic/1> ns4kge:result" in ttl
+def test_scores():
+    p = Normalizer.parse_score
+    assert p("34.2%") == Decimal("34.2") and p("0.342±0.01") == Decimal("0.342")
+    assert p("1,000") == 1000 and p("1e-4") == Decimal("0.0001") and p("5 × 10^-4") == Decimal("0.0005")
+    assert p("n/a") is None
+    assert format_decimal(Decimal("1E-4")) == "0.0001"
+    assert to_proportions([Decimal("48.2"), Decimal("0.9")]) == [Decimal("0.482"), Decimal("0.009")]
+
+
+@needs_onto
+def test_normalizer(norm):
+    assert norm.metric("Hits@10 (%)")[0] == "hits-10"
+    assert norm.metric("Mean Reciprocal Rank")[0] == "mrr"
+    assert norm.dataset("FB15k237")[0] == "fb15k-237"
+    assert norm.ns_method("Unknown") is None
+    assert norm.is_bounded("mrr") and not norm.is_bounded("mr")
+
+
+@needs_onto
+def test_build_and_validate(norm, tmp_path):
+    g, report = build([FIX / "runs" / "example_v3.0"], norm, load_corpus(FIX / "corpus.csv"))
+    configs = set(g.subjects(predicate=None, object=CORE.Configuration))
+    assert len(configs) == 3
+    assert report["counts"]["rejected:configuration-without-component"] == 1
+    assert all((c, PROV.wasGeneratedBy, None) in g for c in configs)
+    results = sorted(float(o) for o in g.objects(predicate=CORE.result))
+    assert results == [0.451, 0.482, 3384.0]
+    out = tmp_path / "kg.ttl"
+    g.serialize(out, format="turtle")
+    assert run_validation(out, ONTO)
+
+
+@needs_onto
+def test_two_runs_merge_identical_configurations(norm):
+    run = FIX / "runs" / "example_v3.0"
+    g, report = build([run, run], norm, load_corpus(FIX / "corpus.csv"))
+    assert len(set(g.subjects(predicate=None, object=CORE.Configuration))) == 3
+    assert report["counts"]["configurations-merged"] == 3
+
+
+def _copy_run(tmp_path, name, edit_tables=None, md_sha="a" * 64, second_article=None):
+    """Copy of the fixture run, optionally edited, under tmp_path/name."""
+    src = FIX / "runs" / "example_v3.0"
+    dst = tmp_path / name
+    shutil.copytree(src, dst)
+    logs = [json.loads(l) for l in (dst / "log.jsonl").read_text().splitlines()]
+    for e in logs:
+        e["input_md_sha256"] = md_sha
+    if edit_tables:
+        t = json.loads((dst / "A004" / "tables.json").read_text())
+        edit_tables(t["Configurations"])
+        (dst / "A004" / "tables.json").write_text(json.dumps(t))
+    if second_article:
+        shutil.copytree(dst / "A004", dst / second_article)
+        b = json.loads((dst / second_article / "body.json").read_text())
+        b["trainingSettings"] = {k: [] for k in b["trainingSettings"]}   # nothing reported (CQ5/CQ7)
+        (dst / second_article / "body.json").write_text(json.dumps(b))
+        logs += [{**e, "article_iri": second_article} for e in logs]
+    (dst / "log.jsonl").write_text("".join(json.dumps(e) + "\n" for e in logs))
+    return dst
+
+
+def test_schema_rejects_structurally_invalid_outputs():
+    assert check_tables({}) and check_tables({"Configurations": [{"Task": "x"}]})
+    assert check_tables({"Configurations": []}) == []
+    assert check_body({}) and check_body(json.loads((FIX / "runs/example_v3.0/A004/body.json").read_text())) == []
+
+
+@needs_onto
+def test_explicit_percent_sign_is_kept(norm, tmp_path):
+    def edit(rows):
+        rows[0]["result"], rows[1]["result"] = "0.5%", "0.45"     # Hits@10, same table
+    g, report = build([_copy_run(tmp_path, "r", edit)], norm, load_corpus(FIX / "corpus.csv"))
+    results = sorted(float(o) for o in g.objects(predicate=CORE.result))
+    assert results == [0.005, 0.45, 3384.0]
+    assert report["counts"]["results-percent-sign"] == 1
+
+
+@needs_onto
+def test_parsed_documents_distinct_per_markdown(norm, tmp_path):
+    runs = [_copy_run(tmp_path, "r1", md_sha="a" * 64), _copy_run(tmp_path, "r2", md_sha="b" * 64)]
+    g, _ = build(runs, norm, load_corpus(FIX / "corpus.csv"))
+    assert len(set(g.subjects(predicate=None, object=CORE.ParsedDocument))) == 2
+
+
+@needs_onto
+def test_competency_queries_answer_on_fixture(norm, tmp_path):
+    def edit(rows):
+        rows[0]["result"] = "51.0"
+    corpus = tmp_path / "corpus.csv"
+    corpus.write_text((FIX / "corpus.csv").read_text() + "A005,Second synthetic article,2018,,\n")
+    g, _ = build([_copy_run(tmp_path, "r1", second_article="A005"),
+                  _copy_run(tmp_path, "r2", edit)], norm, load_corpus(corpus))
+    # A005 = copy of A004; r2 changes one A004 result -> divergence for CQ10 / CQ11
+    g.parse(ONTO / "ontology" / "ns4kge-kge-vocab.ttl")
+    answers = {q.stem: len(list(g.query(q.read_text(encoding="utf-8"))))
+               for q in sorted((REPO / "queries").glob("cq*.rq"))}
+    assert all(n > 0 for n in answers.values()), answers
+
+
+def test_resume_reextracts_when_markdown_changes(tmp_path, monkeypatch):
+    import no_facts_pipeline.cli.extract as ex
+    calls = []
+
+    def fake(cfg, prompt, document):
+        stream = "tables" if "TABLES:" in document else "body"
+        calls.append(stream)
+        text = (json.dumps({"Configurations": []}) if stream == "tables"
+                else (FIX / "runs/example_v3.0/A004/body.json").read_text())
+        return {"text": text, "model_returned": cfg.model, "finish_reason": "end_turn",
+                "refusal_category": None, "input_tokens": 1, "output_tokens": 1,
+                "latency_s": 0, "sdk": "fake", "params_sent": {}}
+
+    monkeypatch.setattr(ex, "call", fake)
+    md_dir = tmp_path / "md"
+    md_dir.mkdir()
+    shutil.copy(FIX / "A999.md", md_dir / "A999.md")
+    argv = ["x", str(md_dir), "--model", str(REPO / "models/sonnet-5-5.json"),
+            "--runs-dir", str(tmp_path / "runs")]
+    monkeypatch.setattr(sys, "argv", argv)
+    ex.main()
+    ex.main()                                      # nothing to do
+    assert calls == ["body", "tables"]
+    (md_dir / "A999.md").write_text((FIX / "A999.md").read_text() + "\nfixed text\n")
+    ex.main()                                      # .md changed: both streams again
+    assert calls == ["body", "tables", "body", "tables"]
+
+
+def test_empty_tables_output_is_a_failure(tmp_path, monkeypatch):
+    import no_facts_pipeline.cli.extract as ex
+
+    def fake(cfg, prompt, document):
+        text = "{}" if "TABLES:" in document else (FIX / "runs/example_v3.0/A004/body.json").read_text()
+        return {"text": text, "model_returned": cfg.model, "finish_reason": "end_turn",
+                "refusal_category": None, "input_tokens": 1, "output_tokens": 1,
+                "latency_s": 0, "sdk": "fake", "params_sent": {}}
+
+    monkeypatch.setattr(ex, "call", fake)
+    md_dir = tmp_path / "md"
+    md_dir.mkdir()
+    shutil.copy(FIX / "A999.md", md_dir / "A999.md")
+    monkeypatch.setattr(sys, "argv", ["x", str(md_dir), "--model", str(REPO / "models/sonnet-5-5.json"),
+                                      "--runs-dir", str(tmp_path / "runs")])
+    with pytest.raises(SystemExit) as exc:
+        ex.main()
+    assert exc.value.code == 1
+    assert not (tmp_path / "runs/sonnet-5-5_v3.0/A999/tables.json").exists()
+
+
+def test_body_drops_bold_references_running_headers_and_orphan_table_parts(tmp_path):
+    md = tmp_path / "A998.md"
+    md.write_text(
+        "# My Article Title\n\nText with TransE.\n\n<thead><tr><th>x</th></tr></thead>\n\n"
+        "## Conclusion\n\nDone.\n\n## **References**\n\n[1] Bordes et al. 2013.\n\n"
+        "# My Article Title\n\n[2] Sun et al. 2019.\n\n## Appendix A\n\nlearning rate 0.001\n",
+        encoding="utf-8")
+    body = load_body(md)
+    assert "Bordes" not in body and "Sun et al" not in body and "<th>" not in body
+    assert "Appendix A" in body and "Done." in body
+
+
+def test_tables_stream_drops_charts(tmp_path):
+    import hashlib, json
+    t = "<table><tr><td>{}</td></tr></table>"
+    md = tmp_path / "A997.md"
+    md.write_text(
+        "Table 1: Results.\n" + t.format("real") + "\n\nFigure 2: Curve.\n" + t.format("curve") +
+        "\n\nsome text\n\n" + t.format("chartdata") + "\n\nTable 3: Main.\n" + t.format("complex"),
+        encoding="utf-8")
+    idx = tmp_path / "fig.json"
+    idx.write_text(json.dumps({"A997": {"md_sha256": hashlib.sha256(md.read_bytes()).hexdigest(),
+                                        "chart_tables": [2, 3]}}))
+    out = load_tables(md, idx)
+    assert "real" in out and "complex" in out          # kept: Table label, unique despite flag
+    assert "curve" not in out and "chartdata" not in out
+    md.write_text("changed", encoding="utf-8")
+    import pytest
+    with pytest.raises(ValueError):
+        load_tables(md, idx)
+
+
+def test_select_rows_top3_ties_and_one_score_per_key():
+    from decimal import Decimal as D
+    from no_facts_pipeline.core.converters import select_rows
+    def e(kge, ns, v, metric="mrr"):
+        return {"key": (kge, ns, "lp", "fb", metric, ""), "metric": metric, "value": D(v)}
+    rows = [e("A", "x", "0.30"), e("A", "x", "0.35"),          # same key in two tables: keep 0.35
+            e("B", "x", "0.33"), e("C", "x", "0.32"), e("D", "x", "0.32"),   # tie at rank 3
+            e("E", "x", "0.10"), e("F", "y", "0.05")]          # E, F and y absent from top: keep their best
+    kept = {(r["key"][0], str(r["value"])) for r in select_rows(rows, lambda m: m == "mr")}
+    assert kept == {("A", "0.35"), ("B", "0.33"), ("C", "0.32"), ("D", "0.32"), ("E", "0.10"), ("F", "0.05")}
+    mr = [e("A", "x", "200", "mr"), e("B", "x", "100", "mr")]
+    assert [str(r["value"]) for r in select_rows(mr, lambda m: m == "mr")][0] == "100"
+
+
+def test_body_stream_appends_hyperparameter_tables(tmp_path):
+    from no_facts_pipeline.core.loaders import load_body_stream
+    md = tmp_path / "A996.md"
+    md.write_text("Text.\n\nTable 1: Results on FB15k.\n<table><tr><td>0.3</td></tr></table>\n\n"
+                  "Table 2: Hyperparameter settings.\n<table><tr><td>lr 0.001</td></tr></table>\n",
+                  encoding="utf-8")
+    s = load_body_stream(md, tmp_path / "none.json")
+    assert "lr 0.001" in s and "0.3</td>" not in s and "HYPERPARAMETER TABLES" in s
+
+
+def test_report_grounding_flags_invented_items(tmp_path):
+    from no_facts_pipeline.cli.report import Article, check_body, check_tables
+    md = tmp_path / "A995.md"
+    md.write_text("We train TransE with Bernoulli sampling, learning rate 0.001, code at "
+                  "https://github.com/a/b.\n\nTable 1: Results on FB15k-237.\n<table><tr><th>Model</th>"
+                  "<th>MRR</th></tr><tr><td>TransE</td><td>0.294</td></tr></table>\n", encoding="utf-8")
+    a, todo = Article(md), []
+    body = {"mentionedKGEModels": ["TransE", "RotatE"],
+            "trainingSettings": {"learningRate": ["0.001", "0.5"]},
+            "codeRepositories": [{"url": "https://github.com/a/b"}, {"url": "https://github.com/x/y"}]}
+    c = check_body(a, body, todo, {})
+    assert (c["names_grounded"], c["settings_grounded"], c["repos_grounded"]) == (1, 1, 1)
+    cfgs = {"Configurations": [
+        {"sourceTable": "Table 1", "Dataset": "FB15k-237", "KGEModel": "TransE", "NSMethod": "Unknown",
+         "Metric": "MRR", "result": "0.2940"},
+        {"sourceTable": "Table 1", "Dataset": "FB15k-237", "KGEModel": "TransE", "NSMethod": "Unknown",
+         "Metric": "MRR", "result": "0.31"},
+        {"sourceTable": "Table 9", "Dataset": "WN18RR", "KGEModel": "TransE", "NSMethod": "Unknown",
+         "Metric": "MRR", "result": "0.294"}]}
+    c, _ = check_tables(a, cfgs, todo, {})
+    assert (c["value_in_cited_table"], c["table_found"], c["dataset_grounded"]) == (1, 2, 2)
+    assert len(todo) == 5
+
+
+def test_not_results_tables_by_caption():
+    from no_facts_pipeline.core.loaders import not_results_reason as nr
+    assert nr("Table 1: Statistics of the datasets.")
+    assert nr("Table 5: Ablation study on WN18RR.")
+    assert nr("Table 7: Best hyperparameters for benchmarks.")
+    assert nr("Table 10. Training time of RotatE on five datasets.")
+    assert nr("Table 2: Link prediction results on FB15k-237.") is None
+    assert nr("Table 3: Link prediction results on ogbl-wikikg2; number of parameters in M.") is None
+    assert nr("Table 11: Effects of batch size on FB15k-237.")
+    assert nr("Table 2: Effect of evaluation protocols on recent methods: results.") is None
+    assert nr("Unlabelled table 4") is None

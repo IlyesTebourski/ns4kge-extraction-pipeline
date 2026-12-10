@@ -1,7 +1,7 @@
 """
 core/parsers.py
 
-Parsing utilities for raw LLM outputs.
+Parsing raw LLM outputs.
 """
 
 import json
@@ -9,9 +9,16 @@ import re
 
 
 def parse_json(raw: str) -> dict:
-    """
-    Parse a JSON string returned by an LLM, stripping markdown code fences if present.
-    Raises json.JSONDecodeError if the cleaned string is not valid JSON.
+    """Parse the JSON object returned by an LLM.
+
+    Strips Markdown code fences; if text surrounds the object, keeps the span
+    from the first '{' to the last '}'. Raises json.JSONDecodeError otherwise.
     """
     cleaned = re.sub(r"```(?:json)?", "", raw).replace("```", "").strip()
-    return json.loads(cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        return json.loads(cleaned[start:end + 1])

@@ -1,6 +1,6 @@
 [project]
 name = "ns4kge-extraction-pipeline"
-version = "1.0.0"
+version = "3.0.0"
 description = "LLM-assisted extraction pipeline for building the NS4KGE knowledge graph."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -34,7 +34,7 @@ classifiers = [
   "Topic :: Text Processing :: Linguistic",
 ]
 dependencies = [
-  "anthropic>=0.52.0",
+  "anthropic>=2.0.0",
   "openai>=1.80.0",
   "pyshacl>=0.30.0",
   "python-dotenv>=1.1.0",
@@ -55,17 +55,11 @@ dev = [
 ]
 
 [project.scripts]
-nofacts-pipeline = "no_facts_pipeline.cli.pipeline_agnostic:main"
-nofacts-pipeline-claude = "no_facts_pipeline.cli.pipeline_claude:main"
-nofacts-pipeline-gpt = "no_facts_pipeline.cli.pipeline_gpt:main"
-nofacts-run-all = "no_facts_pipeline.cli.run_all:main"
-nofacts-preproc = "no_facts_pipeline.cli.preproc:main"
-nofacts-postproc = "no_facts_pipeline.cli.postproc:main"
-nofacts-populate-onto = "no_facts_pipeline.cli.populate_onto:main"
+nofacts-extract = "no_facts_pipeline.cli.extract:main"
+nofacts-build-kg = "no_facts_pipeline.cli.build_kg:main"
 nofacts-validate = "no_facts_pipeline.cli.validate:main"
-nofacts-gen-shapes = "no_facts_pipeline.cli.gen_shapes:main"
+nofacts-report = "no_facts_pipeline.cli.report:main"
 nofacts-query = "no_facts_pipeline.cli.query:main"
-nofacts-debug = "no_facts_pipeline.cli.debug:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,13 @@
+# CQ8 - Which negative sampling methods have been evaluated on a given dataset (here FB15k-237)?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?ns (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasDataset <https://w3id.org/ns4kge/id/dataset/fb15k-237> ; ns4kge-kge:hasNSMethod ?ns .
+}
+GROUP BY ?ns
+ORDER BY DESC(?nbArticles)

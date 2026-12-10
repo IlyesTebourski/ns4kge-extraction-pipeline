@@ -1,0 +1,14 @@
+# CQ1 - Which datasets are most often used to evaluate negative sampling methods?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?dataset ?label (COUNT(DISTINCT ?config) AS ?nbConfigs) (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasDataset ?dataset ; ns4kge-kge:hasNSMethod ?ns .
+  OPTIONAL { ?dataset rdfs:label ?label }
+}
+GROUP BY ?dataset ?label
+ORDER BY DESC(?nbArticles) DESC(?nbConfigs)

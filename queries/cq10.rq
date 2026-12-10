@@ -1,0 +1,20 @@
+# CQ10 - Which identical configurations (task, dataset, KGE model, NS method, metric, evaluation setting) are reported by several articles with diverging results?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?task ?dataset ?kge ?ns ?metric ?setting
+  (COUNT(DISTINCT ?article) AS ?nbArticles) (MIN(?r) AS ?minResult) (MAX(?r) AS ?maxResult) (MAX(?r) - MIN(?r) AS ?spread)
+WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasTask ?task ; ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ;
+          ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasMetric ?metric ; ns4kge:result ?r .
+  OPTIONAL { ?config ns4kge:hasEvaluationSetting ?s }
+  BIND(COALESCE(?s, "unspecified") AS ?setting)
+}
+GROUP BY ?task ?dataset ?kge ?ns ?metric ?setting
+HAVING (COUNT(DISTINCT ?article) > 1 && MAX(?r) > MIN(?r))
+ORDER BY DESC(?spread)
+LIMIT 20

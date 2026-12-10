@@ -1,0 +1,17 @@
+# CQ6 - Which negative sampling methods proposed in the corpus have been evaluated on the fewest datasets and KGE models (in any article)?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?ns (COUNT(DISTINCT ?dataset) AS ?nbDatasets) (COUNT(DISTINCT ?kge) AS ?nbKGEModels) (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?proposer ns4kge-kge:proposesNSMethod ?ns .
+  OPTIONAL {
+    ?article ns4kge:hasConfiguration ?config .
+    ?config ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasDataset ?dataset .
+    OPTIONAL { ?config ns4kge-kge:hasKGEModel ?kge }
+  }
+}
+GROUP BY ?ns
+ORDER BY ?nbDatasets ?nbKGEModels ?ns

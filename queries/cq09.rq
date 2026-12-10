@@ -1,0 +1,15 @@
+# CQ9 - Which experimental configurations are the most frequent for link prediction?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?dataset ?kge ?ns ?metric (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasTask <https://w3id.org/ns4kge/id/task/link-prediction> ;
+          ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ; ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasMetric ?metric .
+}
+GROUP BY ?dataset ?kge ?ns ?metric
+ORDER BY DESC(?nbArticles)
+LIMIT 20

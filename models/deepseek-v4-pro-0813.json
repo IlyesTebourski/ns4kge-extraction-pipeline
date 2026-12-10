@@ -1,0 +1,16 @@
+{
+  "name": "deepseek-v4-pro-0813",
+  "provider": "openai-compatible",
+  "model": "deepseek/deepseek-v4-pro-0813",
+  "base_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPENROUTER_API_KEY",
+  "max_tokens": 64000,
+  "effort": null,
+  "temperature": 0,
+  "seed": 0,
+  "extra_body": {
+    "provider": {"only": ["deepinfra/fp8"], "allow_fallbacks": false, "require_parameters": true},
+    "reasoning": {"effort": "low"},
+    "usage": {"include": true}
+  }
+}

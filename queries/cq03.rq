@@ -1,0 +1,14 @@
+# CQ3 - Which evaluation metrics are reported, and in how many articles?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?metric ?label (COUNT(DISTINCT ?config) AS ?nbConfigs) (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasMetric ?metric .
+  OPTIONAL { ?metric skos:prefLabel ?label }
+}
+GROUP BY ?metric ?label
+ORDER BY DESC(?nbArticles)

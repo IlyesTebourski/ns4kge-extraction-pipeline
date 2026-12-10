@@ -1,0 +1,18 @@
+# CQ7 - Which articles do not report some training parameters?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+
+SELECT ?article ?learningRate ?epochs ?batchSize ?embeddingDimension ?nsRatio ?optimizer ?lossFunction ?hardware WHERE {
+  ?article a ns4kge:Article .
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:learningRate ?x }, "ok", "missing") AS ?learningRate)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:epochs ?x }, "ok", "missing") AS ?epochs)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:batchSize ?x }, "ok", "missing") AS ?batchSize)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge-kge:embeddingDimension ?x }, "ok", "missing") AS ?embeddingDimension)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge-kge:nsRatio ?x }, "ok", "missing") AS ?nsRatio)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hasOptimizer ?x }, "ok", "missing") AS ?optimizer)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hasLossFunction ?x }, "ok", "missing") AS ?lossFunction)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hardware ?x }, "ok", "missing") AS ?hardware)
+  FILTER (?learningRate = "missing" || ?epochs = "missing" || ?batchSize = "missing" || ?embeddingDimension = "missing"
+          || ?nsRatio = "missing" || ?optimizer = "missing" || ?lossFunction = "missing" || ?hardware = "missing")
+}
+ORDER BY ?article

@@ -1,0 +1,8 @@
+{
+  "run_id": "example_v3.0",
+  "model_config": {
+    "name": "example",
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-5"
+  }
+}

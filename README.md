@@ -1,160 +1,92 @@
 # NS4KGE Extraction Pipeline
 
-LLM-assisted pipeline that extracts structured negative-sampling information from scientific articles and builds an instantiated knowledge graph using the NS4KGE ontology.
-
-## Contents
-- `src/no_facts_pipeline/` contains the Python package and CLI entrypoints.
-- `prompts/` contains the two extraction prompts used by the pipeline.
-- `fixtures/` contains synthetic reviewer-safe inputs and expected structured data.
-- `tests/` contains unit tests for parsing, URI normalization, and Turtle generation.
-- `docs/reviewer_tutorial.md` gives a concise reviewer workflow from synthetic input to validation.
+LLM-assisted pipeline that extracts experimental configurations from scientific articles on negative sampling (NS) for knowledge graph embeddings (KGE), and builds the NS4KGE knowledge graph with PROV-O provenance, conforming to the NS4KGE ontology V3 (`https://w3id.org/ns4kge/core`, `https://w3id.org/ns4kge/kge`).
 
 ## Version
-- Current artifact version: `v1.0.1`.
+`v3.0.0` (ESWC 2027). Previous versions (`v1.0.x`, ISWC 2026) remain available as git tags and on Zenodo.
+DOI: TODO (Zenodo, on release).
 
-## Resource Availability
-- Repository: `https://github.com/IlyesTebourski/ns4kge-extraction-pipeline`.
-- Release: `v1.0.1`.
-- Release date: 2026-05-13.
-- License: Apache-2.0.
-- Zenodo DOI: `https://doi.org/10.5281/zenodo.20160460`.
-- Ontology artifact: `https://doi.org/10.5281/zenodo.20160705` and `https://github.com/IlyesTebourski/ns4kge-ontology`.
-- KG artifact: `https://github.com/IlyesTebourski/ns4kge-kg`.
+## Contents
+- `src/no_facts_pipeline/core/`: loading of parsed articles (`loaders.py`), normalisation (`normalize.py`), LLM calls (`llm.py`), JSON parsing (`parsers.py`), JSON → RDF conversion (`converters.py`).
+- `src/no_facts_pipeline/cli/`: `extract`, `report`, `build_kg`, `validate`, `query`.
+- `prompts/`: versioned prompts (`body_v3.0.txt`, `tables_v3.0.txt`) and `PROMPTS_CHANGELOG.md`.
+- `models/`: one JSON file per extraction model (provider, exact model id, generation parameters).
+- `normalization/aliases.json`: dataset regexes, aliases of KGE models and NS methods, NS categories and KGE families.
+- `data/figure_tables.json`: tables of each article that the parsing control classifies as charts converted into tables (positions only, with the SHA-256 of the `.md`); built by `scripts/figure_tables.py`.
+- `scripts/dump_inputs.py`: writes, for given articles, exactly what the LLM receives and a sheet of the tables kept or removed (local check; the output contains article text).
+- `queries/`: the competency questions as SPARQL files (`cq01.rq` … `cq11.rq`).
+- `tests/`: offline tests with synthetic fixtures (no API call).
 
-The repository contains code, prompts, tests, and synthetic fixtures. It does not redistribute source article text.
+The repository does not redistribute the text of the source articles.
+
+## Pipeline
+1. **Input**: articles parsed to Markdown (LlamaParse, tables as HTML), one `<ID>.md` per article, plus the corpus table (title, year, DOI, OpenAlex id). Article metadata comes from that table, never from the LLM.
+2. **Two LLM streams per article**:
+   - `body`: text without tables and without the reference list (appendices kept), followed by the tables whose caption announces hyperparameters → proposed / mentioned KGE models and NS methods, reported training settings, code repository;
+   - `tables`: the results tables only. Removed in code before the call: tables built from charts (`data/figure_tables.json`, `loaders.is_chart`) and tables whose caption says they are not results (dataset statistics, ablations, examples, and hyperparameter / time / memory / size tables unless the caption also announces results; `loaders.not_results_reason`). Each table is headed by its label (`[Table 3]`, captions such as `TABLE IV` recognised) and caption, plus the names found by the body stream → configurations (task, dataset, metric, KGE model, NS method, evaluation setting, result, source table). For each (task, dataset, metric, evaluation setting) the prompt keeps the 3 best results plus the best result of every other model and method (a scope choice: not every row of every table); the conversion applies the same rule again, so the selection does not depend on the model.
+3. **Conversion** (deterministic): names normalised with the SKOS vocabulary of the ontology and `aliases.json`; percentages converted to proportions per (table, bounded metric); evaluation setting taken from the corpus table when the article uses a single one and the table does not say; super-properties and property chains materialised; every rejected item and every unknown name written to a report.
+4. **Validation**: SHACL shapes of the ontology, without inference.
 
 ## Setup
-This project uses `uv` and a `src/` layout.
-
 ```bash
 uv sync
 ```
+Credentials are read from the environment or a `.env` file: `ANTHROPIC_API_KEY` (or an `ant auth login` profile), `OPENAI_API_KEY`, or the variable named by `api_key_env` in a model file for an OpenAI-compatible server.
+The ontology repository is expected next to this one (`../ns4kge-ontology`, branch `v3`), or set `NS4KGE_ONTOLOGY`.
 
-LLM calls load `.env` from the current working directory. Set the relevant key before running extraction:
-
-```text
-ANTHROPIC_API_KEY=...
-OPENAI_API_KEY=...
-```
-
-The default hosted LLM models wired in this release are:
-
-- Claude pipeline: `claude-opus-4-6`.
-- GPT pipeline: `gpt-4o`.
-
-The pipeline is model-agnostic. Besides the two hosted providers above, the
-`openweight` backend drives any **OpenAI-compatible** server, which is how
-open-weight models (Llama, Mistral, Qwen, DeepSeek, ...) are served by runtimes
-such as vLLM, Ollama, TGI, Together, Groq or OpenRouter. Point it at the
-endpoint and request a model by name:
-
+## Usage
 ```bash
-uv run nofacts-pipeline ../mds/EANS.md \
-  --model openweight \
-  --base-url http://localhost:8000/v1 \
-  --model-name meta-llama/Llama-3.1-70B-Instruct \
-  --api-key-env OPENWEIGHT_API_KEY
+# 1. Extraction: one folder per run, never overwritten; relaunching the same run resumes it.
+uv run nofacts-extract PATH/TO/md --model models/sonnet-5-5.json --runs-dir ../ns4kge-kg/runs \
+    --parse-log PATH/TO/parse_log.csv --workers 4 [--articles A004 A005]
+
+# 1b. Report, deterministic (no LLM call); several runs = comparison between models.
+uv run nofacts-report ../ns4kge-kg/runs/sonnet-5-5_v3.0 [../ns4kge-kg/runs/gemma-4-31b_v3.0 ...] \
+    [--gold PATH/TO/gold]
+
+# 2. Knowledge graph from one or several runs (a configuration found by several runs is one node
+#    with several prov:wasGeneratedBy).
+uv run nofacts-build-kg --runs ../ns4kge-kg/runs/sonnet-5-5_v3.0 --corpus PATH/TO/inclus_217.csv \
+    --out ../ns4kge-kg/kg/ns4kge_kg.ttl
+
+# 3. SHACL validation (exit code 1 if the graph does not conform)
+uv run nofacts-validate --data ../ns4kge-kg/kg/ns4kge_kg.ttl
+
+# 4. Competency questions
+uv run nofacts-query --data ../ns4kge-kg/kg/ns4kge_kg.ttl
 ```
 
-`--base-url` is required for `openweight`; `--api-key-env` names the environment
-variable holding the endpoint's key (defaults to `OPENAI_API_KEY`; for a local
-server with no auth, set it to any non-empty value). The same flags are
-available on `nofacts-run-all` for batch extraction.
+A run folder `runs/<model>_v<prompt version>/` contains:
+- `run.json`: model configuration, SHA-256 of each prompt, pipeline commit;
+- `log.jsonl`: one line per LLM call (also failed ones), with the model id returned by the API, finish reason, token usage, latency, parameters sent, prompt and input hashes, parser, raw output;
+- `<ID>/body.json`, `<ID>/tables.json` and the raw outputs `*.raw.txt`.
 
-Reviewer-safe tests and postprocessing do not require API keys.
+`nofacts-extract` prints, for each article, its time, tokens and cost, the running total and an estimated time to completion. For Anthropic models the cost is computed from the list price in the model file (`price_usd_per_mtok`); OpenRouter returns the billed cost.
 
-## Main Commands
-Run one article with the dispatcher:
+`nofacts-report` writes `report.md`, `report.json`, `articles.csv` and `to_check.csv` (in `<run>/_report/`, or `runs/_compare/<ids>/`). All its measures are computed by code from the run folder and the `.md`:
+- progress, LLM time, tokens (reasoning included), cost, and their projection to the whole corpus;
+- validity per call: JSON valid, schema compliant, complete / truncated, refusals, API errors;
+- grounding (proxy for hallucinations): extracted score present in the table it cites, cited table among those sent, dataset and names present in the article, training values and repository URLs present in the text; every item not found is listed in `to_check.csv`;
+- conversion to the KG: configurations kept, removed by the selection rule, percentages converted, settings taken from the corpus, rejections by reason, names unknown to the normalisation;
+- results tables sent to the model with no configuration extracted from them;
+- with several runs: agreement on the KG items (n/N runs), share supported by another run, recall relative to the consensus (items found by at least 2 runs), same configuration with different scores; with `--gold` (hand-checked outputs, same layout as a run), precision, recall and F1.
 
-```bash
-uv run nofacts-pipeline ../mds/EANS.md --model claude --output-dir ../ns4kge-kg/per_article --prompt-dir prompts
-```
+`nofacts-extract` exits with code 1 when an article fails (API error, truncated output, invalid JSON), so a partial run cannot go unnoticed.
 
-Run all local source articles, skipping articles that already have TTL output:
-
-```bash
-uv run nofacts-run-all ../mds --model claude --skip-existing --output-dir ../ns4kge-kg/per_article --prompt-dir prompts
-```
-
-Regenerate one per-article TTL from a corrected merged JSON:
-
-```bash
-uv run nofacts-postproc ../ns4kge-kg/per_article/eans_merged.json --output-dir ../ns4kge-kg/per_article
-```
-
-Assemble the populated KG from all per-article TTL files:
-
-```bash
-uv run nofacts-populate-onto --output-dir ../ns4kge-kg/per_article --ontology ../ns4kge-ontology/ontology/ns4kge_ontology.ttl --out ../ns4kge-kg/kg/ns4kge_populated.ttl
-```
-
-Validate the populated KG:
-
-```bash
-uv run nofacts-validate --data ../ns4kge-kg/kg/ns4kge_populated.ttl --shapes ../ns4kge-ontology/ontology/ns4kge_shapes.ttl
-```
-
-Run competency and diagnostic queries:
-
-```bash
-uv run nofacts-query --data ../ns4kge-kg/kg/ns4kge_populated.ttl
-uv run nofacts-debug --data ../ns4kge-kg/kg/ns4kge_populated.ttl
-```
-
-## Inputs And Outputs
-- Source article markdown is expected outside this repo, usually in local `../mds/`; do not publish full source papers unless rights allow it.
-- Prompts are in `prompts/` and must keep returning strict JSON matching the existing schemas.
-- Per-article output goes to an output directory as `<slug>_json1.json`, `<slug>_json2.json`, `<slug>_merged.json`, and `<slug>.ttl`.
-- Per-article TTL intentionally has no prefix declarations; assemble with `nofacts-populate-onto` before RDF parsing or SHACL validation.
-
-## Reviewer Workflow Without Private Source Text
-Run unit tests:
-
-```bash
-uv run pytest
-```
-
-Regenerate a synthetic per-article TTL from the safe fixture:
-
-```bash
-mkdir -p /tmp/ns4kge-review/per_article
-uv run nofacts-postproc fixtures/synthetic_merged.json --output-dir /tmp/ns4kge-review/per_article
-```
-
-Validate the released KG artifact, assuming the three sibling artifact repositories are checked out next to each other:
-
-```bash
-uv run nofacts-validate --data ../ns4kge-kg/kg/ns4kge_populated.ttl --shapes ../ns4kge-ontology/ontology/ns4kge_shapes.ttl
-```
-
-For a fuller tutorial, see `docs/reviewer_tutorial.md`.
-
-## URI Policy
-- Ontology classes and properties use `https://w3id.org/ns4kge/ontology#`.
-- Generated KG instances use REST-like IRIs under `https://w3id.org/ns4kge/id/`, such as `article/eans`, `ns-method/entity-aware-negative-sampling`, and `configuration/eans/1`.
-- The assembled KG declares `@base <https://w3id.org/ns4kge/id/>`, so per-article TTL files can use relative instance IRIs.
+## Identifiers
+Instances use `https://w3id.org/ns4kge/id/<kind>/<slug>` (e.g. `id/kge-model/transe`, `id/dataset/fb15k-237`). A configuration IRI is derived from its content (`id/configuration/<article>/<hash>`), so the same configuration extracted by several runs or models gets the same IRI. Extraction activities are `id/run/<run_id>/<article>/<stream>`.
 
 ## Tests
 ```bash
 uv run pytest
 ```
+Synthetic fixtures only; no API call.
 
-The fixture data is synthetic and safe to publish.
-
-## Reproducibility Notes
-- The code and prompts are versioned, but hosted LLM providers may change model behavior over time.
-- The paper KG artifact was generated from local source article markdown that is not redistributed because of copyright boundaries.
-- Exact per-file model provenance for the moved legacy KG outputs is incomplete and documented in the KG manifest.
-- Reproducible structural checks are supported through synthetic fixtures, generated SHACL shapes, and the assembled KG validation command.
-
-## Limitations
-- Extraction quality depends on source document conversion quality, table structure, prompt behavior, and model behavior.
-- The pipeline can produce extraction errors or omissions and should not be treated as a fully automatic ground-truth generator.
-- LLM calls are not guaranteed to be deterministic across time, providers, or model revisions.
-- Source article text is intentionally outside this repository; users must obtain source papers independently if they want to rerun the paper extraction from original text.
-
-## Continuous Integration
-The repository includes a GitHub Actions workflow that runs `uv run pytest` and `uv build` on pushes and pull requests.
+## Reproducibility and limitations
+- Code, prompts (with hashes), model configurations and the full call log are versioned with each run. Hosted models may still change behaviour over time; the log records the model id returned by the provider.
+- Current Claude models do not accept `temperature`; generation is controlled with `effort`. The parameters actually sent are recorded for every call.
+- Extraction errors and omissions remain possible: the KG is not ground truth. Its quality is assessed separately (see the KG repository).
+- Source articles are not redistributed; rerunning the extraction requires obtaining and parsing them.
 
 ## License
-Pipeline code is licensed under Apache-2.0. Ontology and KG artifacts are separate repositories licensed under CC BY 4.0.
+Code: Apache-2.0. Ontology and KG: CC BY 4.0 (separate repositories).

@@ -1,0 +1,14 @@
+# CQ4 - Which (dataset, KGE model, NS method) combinations are the most frequent?
+PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
+PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?dataset ?kge ?ns (COUNT(DISTINCT ?article) AS ?nbArticles) (COUNT(DISTINCT ?config) AS ?nbConfigs) WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ; ns4kge-kge:hasNSMethod ?ns .
+}
+GROUP BY ?dataset ?kge ?ns
+ORDER BY DESC(?nbArticles) DESC(?nbConfigs)
+LIMIT 30

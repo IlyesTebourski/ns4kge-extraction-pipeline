@@ -1,0 +1,11 @@
+{
+  "name": "REPLACE-short-label",
+  "provider": "openai-compatible",
+  "model": "REPLACE-model-name-on-server",
+  "base_url": "http://localhost:8000/v1",
+  "api_key_env": "OPENWEIGHT_API_KEY",
+  "max_tokens": 32000,
+  "effort": null,
+  "temperature": 0,
+  "seed": 0
+}
