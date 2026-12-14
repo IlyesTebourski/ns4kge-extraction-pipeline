@@ -4,8 +4,8 @@ LLM extraction precision: an item is confirmed when its raw label, or another
 surface form of the same normalised entity (other runs' labels, alias keys,
 vocabulary labels), is found in the stream the LLM read (tables for evaluated
 items, body for the others, the whole article for tasks). A composite label
-("SME (bilinear)", "NELL-995 V1") may also be confirmed when all its words (two
-at least) occur within 300 characters. Errors: not found, rejected by the
+("SME (bilinear)", "NELL-995 V1") may also be confirmed when its words (two at
+least) occur in the same order within 150 characters. Errors: not found, rejected by the
 normalisation (not a dataset, task outside the list, not a KGE model) and wrong
 type (a known KGE model given as NS method, and the reverse). Counted apart, out
 of the denominator: "Unknown" (abstention allowed by the prompt), excluded
@@ -90,20 +90,29 @@ def found(form: str, text: str, mode: str, strict_bound: bool) -> bool:
     return bool(p and p.search(text))
 
 
+WINDOW = 150
+
+
 def content_window(form: str, text: str, strict_bound: bool = False) -> bool:
-    """All content words of a composite label (two at least) within 300 characters:
-    "SME (bilinear)", "ConvE + D-GCN", "NELL-995 V1" or a hardware description."""
+    """The content words of a composite label (two at least), in the same order, within 150
+    characters: a name split by a line break, a formula or an index ("SME (bilinear)",
+    "ConvE + D-GCN", "NELL-995 V1", a hardware description)."""
     toks = [t for t in re.findall(r"[a-z0-9]+", form.lower()) if t not in FILLER and not re.fullmatch(r"\d+gb", t)]
     if len(toks) < 2:
         return False                                     # a single word needs an exact match
     b = r"[a-z0-9\-_/]" if strict_bound else r"[a-z0-9]"
     plus = form.rstrip().endswith("+")
-    rx = [r"(?<!" + b + ")" + re.escape(t) + (r"\s*\+" if plus and i == len(toks) - 1 else r"(?!\+)") + r"(?!" + b + ")"
-          for i, t in enumerate(toks)]
+    rx = [re.compile(r"(?<!" + b + ")" + re.escape(t) + (r"\s*\+" if plus and i == len(toks) - 1 else r"(?!\+)")
+                     + r"(?!" + b + ")") for i, t in enumerate(toks)]
     low = text.lower()
-    for m in re.finditer(rx[0], low):
-        win = low[max(0, m.start() - 300): m.end() + 300]
-        if all(re.search(r, win) for r in rx[1:]):
+    for m in rx[0].finditer(low):
+        pos, end = m.end(), m.start() + WINDOW
+        for r in rx[1:]:
+            n = r.search(low, pos, end)
+            if not n:
+                break
+            pos = n.end()
+        else:
             return True
     return False
 

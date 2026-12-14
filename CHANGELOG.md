@@ -31,6 +31,7 @@ Cleaning of components and scores (after review of the final KG):
 - Bug fix, percentages: a value above 1 of a bounded metric is a percentage; a value of at most 1 only when at least half of the group (table, metric) exceeds 1, values above 100 aside. The former rule (any value > 1 converts the group) divided 0.949 by 100 in A102 and A043.
 - `isVariantOf` also links <method>-<model with a family> (LiftNet-TransE), with guards (one-word bases, not GCN/MLP/GAT, not "self-<base>", not "<base> model").
 - `nofacts-fuse` recomputes the judge keys with the aliases frozen next to the verdicts (`aliases_at_judge.json`, `Normalizer(legacy=True)`).
+- Text check: the window for composite names now requires the words in the same order within 150 characters (was: any order, 300 characters around the first word); precision changes by at most 2.6 points.
 - `queries/cq05.rq`: counted no missing parameter (BIND inside OPTIONAL); rewritten with EXISTS.
 
 Tests: 34 (normalisation rules, matching rules of the text check, qualifiers, percentage groups).
