@@ -313,3 +313,21 @@ def test_hyperparameter_tables_by_caption():
     assert hp.search("Table 6: Experimental settings. Dim. denotes embedding dimension.")
     assert not hp.search("Table 2: Results; we follow the experimental setting of Sun et al.")
     assert not hp.search("Table 5: Link prediction results on FB15k-237.")
+
+
+def test_parse_json_with_braces_in_preceding_text():
+    from no_facts_pipeline.core.parsers import parse_json
+    raw = 'Rows map to ModulE_{R,C} and ModulE_{H,H}.\n\n```json\n{"Configurations": [{"result": "0.3"}]}\n```'
+    assert parse_json(raw) == {"Configurations": [{"result": "0.3"}]}
+    raw = 'Names: ModulE_{R,C}.\n{"Configurations": []}'
+    assert parse_json(raw) == {"Configurations": []}
+    assert parse_json('{"a": 1}') == {"a": 1}
+
+
+def test_parse_json_with_latex_backslashes():
+    from no_facts_pipeline.core.parsers import parse_json
+    raw = '{"proposedNSMethods": ["$\\epsilon$-truncated uniform negative sampling"], "x": "a\\"b"}'
+    d = parse_json(raw)
+    assert d["proposedNSMethods"] == ["$\\epsilon$-truncated uniform negative sampling"]
+    assert d["x"] == 'a"b'
+    assert parse_json('{"n": "$\\\\alpha$ \\\\ \\epsilon"}') == {"n": "$\\alpha$ \\ \\epsilon"}
