@@ -1,0 +1,12 @@
+# Development articles: prompts were refined on them; excluded from every validation measure.
+A004	Kanojia et al. 2017, probabilistic negative sampling
+A008	Cai and Wang 2018, KBGAN
+A040	Chen et al. 2023, DeMix (adaptive denoising mixup)
+A042	Madushanka et al. 2023, TuckerDNCaching
+A055	Bordes et al. 2013, TransE
+# V3 pilot (prompts revised after it, see prompts/PROMPTS_CHANGELOG.md 3.1); also excluded.
+A005	V3 pilot
+A253	V3 pilot
+A192	V3 pilot
+A225	V3 pilot
+A166	V3 pilot

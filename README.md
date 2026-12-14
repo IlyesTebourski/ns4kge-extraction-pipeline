@@ -44,6 +44,13 @@ uv run nofacts-extract PATH/TO/md --model models/sonnet-5-5.json --runs-dir ../n
 uv run nofacts-report ../ns4kge-kg/runs/sonnet-5-5_v3.1 [../ns4kge-kg/runs/gemma-4-31b_v3.1 ...] \
     [--gold PATH/TO/gold]
 
+# 1c. Text check of the raw extractions, one table per run (deterministic, no LLM).
+uv run nofacts-check-text RUN1 RUN2 RUN3 --md-dir PATH/TO/md      # -> runs/_validation/text_check/
+
+# 1d. LLM judge of the configurations: deduplicated union of the runs, one canary per article
+#     (protocol: runs/_validation/protocole_juge.md). Resumable; --dry-run writes the prompts only.
+uv run nofacts-judge RUN1 RUN2 RUN3 --md-dir PATH/TO/md --effort high   # -> runs/_validation/judge/
+
 # 2. Knowledge graph from one or several runs (a configuration found by several runs is one node
 #    with several prov:wasGeneratedBy).
 uv run nofacts-build-kg --runs ../ns4kge-kg/runs/sonnet-5-5_v3.1 --corpus PATH/TO/inclus_217.csv \

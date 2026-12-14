@@ -10,7 +10,10 @@ Choices:
   the property chains usesDataset / evaluatesComponent too, so generic queries
   and SHACL work without a reasoner.
 - A configuration is identified by its content (article, components, dataset,
-  task, metric, evaluation setting, result). The same configuration extracted by
+  task, metric, result).
+- Tasks form a closed list, the task concepts of the vocabulary: a configuration
+  whose task is not in it is rejected. An inductive evaluation is a task of its
+  own (Inductive Link Prediction, skos:broader Link Prediction). The same configuration extracted by
   several runs is ONE node with several prov:wasGeneratedBy; nothing is dropped
   silently: every rejected item is counted in the conversion report.
 - Article metadata (title, year, DOI, OpenAlex) comes from the corpus table, not
@@ -33,24 +36,24 @@ from no_facts_pipeline.core.normalize import Normalizer, format_decimal, slug, t
 from no_facts_pipeline.core.uris import BIBO, CORE, KGE, iri
 
 REPO_RE = re.compile(r"https?://(?:www\.)?(github|gitlab)\.com/([\w.-]+)/([\w.-]+)", re.I)
-EVAL_SETTINGS = {"transductive", "inductive"}
-# Link prediction is transductive unless said otherwise; an inductive split is often only
-# visible in the dataset name ("WN18RR v1", "fb237_v2", "Wikidata5M-Ind", "NELL-995-ind").
+# An evaluation is transductive unless the extraction or the dataset name says otherwise;
+# an inductive split is often only visible in the dataset name ("WN18RR v1", "fb237_v2", "Wikidata5M-Ind", "NELL-995-ind").
 INDUCTIVE_NAME_RE = re.compile(r"(?i)(?:^|[^a-z])(?:ind|inductive)(?:[^a-z]|$)|(?:^|[^a-z0-9])v[1-4](?:[^0-9]|$)")
 TOP_K = 3
+COUNTRIES_RE = re.compile(r"(?i)countries|^s[123]$")
 
 
 def select_rows(entries: list[dict], lower_is_better) -> list[dict]:
     """The selection rule of the tables prompt, applied again in code so that it
     does not depend on the model:
-    1) one score per (KGE model, NS method, task, dataset, metric, setting): the best,
+    1) one score per (KGE model, NS method, task, dataset, metric): the best,
        whatever table it comes from;
-    2) per (task, dataset, metric, setting): the TOP_K best scores (ties with the
+    2) per (task, dataset, metric): the TOP_K best scores (ties with the
        last one kept);
     3) every KGE model and NS method with no score kept anywhere in the article gets
        ONE more score: the one where it ranks closest to the top of its group (ties:
        first in input order).
-    Each entry: {"key": (kge, ns, task, dataset, metric, setting), "metric": slug, "value": Decimal}."""
+    Each entry: {"key": (kge, ns, task, dataset, metric), "metric": slug, "value": Decimal}."""
     def better(a, b):
         return a["value"] < b["value"] if lower_is_better(a["metric"]) else a["value"] > b["value"]
     order = {id(e): i for i, e in enumerate(entries)}
@@ -266,11 +269,12 @@ class KGBuilder:
         for key, prop, kind in (("optimizers", CORE.hasOptimizer, "optimizer"),
                                 ("lossFunctions", CORE.hasLossFunction, "loss-function")):
             for name in ts.get(key) or []:
-                if name and name.strip():
-                    g.add((node, prop, self.concept(kind, (slug(name), name.strip()))))
+                c = self.n.setting_concept(kind, name) if name and name.strip() else None
+                if c:
+                    g.add((node, prop, self.concept(kind, c)))
         for hw in ts.get("hardware") or []:
             if hw and hw.strip():
-                lit = Literal(hw.strip(), datatype=XSD.string)
+                lit = Literal(self.n.hardware(hw), datatype=XSD.string)
                 g.add((node, CORE.hardware, lit))
                 g.add((node, CORE.trainingParameter, lit))
 
@@ -284,9 +288,22 @@ class KGBuilder:
             metric = self.n.metric(cfg.get("Metric") or "")
             ds = cfg.get("Dataset") or ""
             value = self.n.parse_score(cfg.get("result"))
+            if task and task[0] not in {s for s, _ in self.n.labels["task"].values()}:
+                self.reject("configuration-task-out-of-scope", **ctx)
+                continue
+            if self.n.is_excluded_dataset(ds):
+                self.reject("configuration-not-a-dataset", **ctx)
+                continue
+            if self.n.is_excluded_metric(cfg.get("Metric") or ""):
+                self.reject("configuration-metric-excluded", **ctx)
+                continue
             if not task or not metric or not ds.strip():
                 self.reject("configuration-missing-task-dataset-or-metric", **ctx)
                 continue
+            if slug(cfg.get("Metric") or "") == "auc" and COUNTRIES_RE.search(ds):
+                # plain "AUC" on Countries is its standard AUC-PR (AUC-ROC stays AUC)
+                metric = self.n.labels["metric"]["auc-pr"]
+                self.report["metric-auc-read-as-auc-pr-on-countries"] += 1
             if value is None:
                 self.reject("configuration-unparsable-result", **ctx)
                 continue
@@ -325,23 +342,26 @@ class KGBuilder:
             kge = self.component("kge-model", cfg.get("KGEModel") or "")
             ns = self.component("ns-method", cfg.get("NSMethod") or "")
             dset = self.dataset(ds)
-            setting = (cfg.get("EvaluationSetting") or "").strip().lower()
-            setting = setting if setting in EVAL_SETTINGS else ""
-            if not setting and INDUCTIVE_NAME_RE.search(ds):
-                setting = "inductive"
-                self.report["settings-inductive-from-dataset-name"] += 1
-            elif not setting and task[0] == "link-prediction":
-                setting = "transductive"            # default for link prediction
-                self.report["settings-transductive-by-default"] += 1
-            entries.append({"key": (kge, ns, task, dset, metric, setting), "metric": metric[0],
+            inductive = (cfg.get("EvaluationSetting") or "").strip().lower() == "inductive"
+            if not inductive and INDUCTIVE_NAME_RE.search(ds):
+                inductive = True
+                self.report["inductive-from-dataset-name"] += 1
+            if inductive and not task[0].startswith("inductive-"):
+                ind = self.n.labels["task"].get(slug(f"inductive {task[1]}"))
+                if ind:
+                    task = ind
+                    self.report["inductive-task"] += 1
+                else:                               # no inductive variant of this task
+                    self.report[f"inductive-ignored-for-{task[0]}"] += 1
+            entries.append({"key": (kge, ns, task, dset, metric), "metric": metric[0],
                             "value": value, "cfg": cfg})
-        selected = select_rows(entries, lambda m: m == "mr")
+        selected = select_rows(entries, self.n.lower_is_better)
         self.report["configurations-dropped-by-selection"] += len(entries) - len(selected)
 
         for e in selected:
-            (kge, ns, task, dset, metric, setting), value, cfg = e["key"], e["value"], e["cfg"]
+            (kge, ns, task, dset, metric), value, cfg = e["key"], e["value"], e["cfg"]
             key = "|".join([art_id, str(kge or ""), str(ns or ""), str(dset), task[0], metric[0],
-                            setting, format_decimal(value)])
+                            format_decimal(value)])
             node = iri("configuration", art_id.lower(), hashlib.sha256(key.encode()).hexdigest()[:12])
             if (node, RDF.type, CORE.Configuration) in g:
                 self.report["configurations-merged"] += 1
@@ -356,8 +376,6 @@ class KGBuilder:
             g.add((art, CORE.usesDataset, dset))
             g.add((node, CORE.hasTask, self.concept("task", task)))
             g.add((node, CORE.hasMetric, self.concept("metric", metric)))
-            if setting:
-                g.add((node, CORE.hasEvaluationSetting, iri("evaluation-setting", setting)))
             g.set((node, CORE.result, dec(value)))
             if cfg.get("sourceTable"):
                 g.add((node, CORE.sourceTable, Literal(str(cfg["sourceTable"]).strip(), datatype=XSD.string)))

@@ -331,3 +331,92 @@ def test_parse_json_with_latex_backslashes():
     assert d["proposedNSMethods"] == ["$\\epsilon$-truncated uniform negative sampling"]
     assert d["x"] == 'a"b'
     assert parse_json('{"n": "$\\\\alpha$ \\\\ \\epsilon"}') == {"n": "$\\alpha$ \\ \\epsilon"}
+
+
+@needs_onto
+def test_tasks_closed_list_and_inductive_task(norm, tmp_path):
+    from no_facts_pipeline.core.uris import iri
+    def edit(rows):
+        rows[0]["Task"] = "Node Classification"                     # not in the vocabulary
+        rows[1]["EvaluationSetting"] = "inductive"                  # inductive link prediction
+        rows[2]["Dataset"] = "WN18RR v1"                            # inductive from the dataset name
+    g, report = build([_copy_run(tmp_path, "r", edit)], norm, load_corpus(FIX / "corpus.csv"))
+    tasks = sorted(str(o).rsplit("/", 1)[1] for o in g.objects(predicate=CORE.hasTask))
+    assert report["counts"]["rejected:configuration-task-out-of-scope"] == 1
+    assert "node-classification" not in tasks
+    assert tasks.count("inductive-link-prediction") == 2
+    assert (iri("task", "inductive-link-prediction"), None, None) in norm.vocab   # declared in the vocabulary
+
+
+def test_optimizer_aliases(norm):
+    assert norm.setting_concept("optimizer", "LBFGS")[0] == "l-bfgs"
+    assert norm.setting_concept("optimizer", "AdaGrad")[0] == norm.setting_concept("optimizer", "Adagrad")[0]
+
+
+def test_metrics_open_list_exclusions_and_order(norm):
+    assert norm.metric("FMRR")[0] == "mrr" and norm.metric("AUPR")[0] == "auc-pr"
+    assert norm.metric("ECE") is None and norm.is_excluded_metric("Brier")
+    assert norm.metric("Some New Metric")[0] == "some-new-metric"     # open list: kept
+    assert norm.lower_is_better("med") and not norm.lower_is_better("mrr")
+    assert norm.is_bounded("auc-pr") and not norm.is_bounded("amr")
+
+
+@needs_onto
+def test_countries_auc_is_auc_pr(norm, tmp_path):
+    def edit(rows):
+        rows[3].update({"Dataset": "Countries S1", "Metric": "AUC", "KGEModel": "TransE", "result": "0.9"})
+        rows[2].update({"Dataset": "Countries S2", "Metric": "AUC-ROC", "result": "0.8"})
+    g, report = build([_copy_run(tmp_path, "r", edit)], norm, load_corpus(FIX / "corpus.csv"))
+    metrics = {str(o).rsplit("/", 1)[1] for o in g.objects(predicate=CORE.hasMetric)}
+    assert {"auc-pr", "auc"} <= metrics          # AUC -> AUC-PR, AUC-ROC kept as AUC
+
+
+def test_hardware_canonical_names(norm):
+    assert norm.hardware("4 Tesla V100 GPUs") == norm.hardware("NVIDIA V100") == "NVIDIA V100"
+    assert norm.hardware("Nvidia Geforce GTX1080Ti GPU") == "NVIDIA GTX 1080 Ti"
+    assert norm.hardware("Intel(R) Core(TM) i7-6900K") == "Intel Core i7-6900K"
+    assert norm.hardware("Advanced Research Computing (ARC) cluster") == "Advanced Research Computing (ARC) cluster"
+
+
+def test_dataset_aliases_and_exclusions(norm):
+    assert norm.dataset("WNRR")[1] == norm.dataset("WN.")[1] == "WN18RR"
+    assert norm.dataset("#FB13")[1] == "FB13" and norm.dataset("Kinships")[1] == "Kinship"
+    assert norm.dataset("ICEWS14 - aware filtered")[1] == "ICEWS14"
+    for junk in ("Avg.", "Dataset 2", "FB15K 10%", "ICEWS14 - unaware filtered", "Unknown"):
+        assert norm.is_excluded_dataset(junk), junk
+    assert norm.dataset("FB15K-237-10%")[1] == "FB15K-237-10%"           # a real subset, kept
+    assert norm.dataset("FB15k-237 v1")[0] == "fb15k-237-v1"             # inductive split, kept apart
+
+
+def test_component_aliases_families_and_drops(norm):
+    assert norm.kge_model("Canonical Polyadic")[0] == "cp" and norm.kge_model("KBGAN") is None
+    assert norm.family_of("kge-model", "minerva") == "rule-based"
+    assert norm.ns_method("bern")[0] == norm.ns_method("Bernoulli trick")[0] == "bernoulli-negative-sampling"
+    assert norm.family_of("ns-method", "1-n-scoring") == "non-sampling" and norm.ns_method("N3") is None
+
+
+def test_loss_aliases(norm):
+    c = lambda x: norm.setting_concept("loss-function", x)[0]
+    assert c("hinge loss") == c("marginal loss function") == "margin-based-ranking-loss"
+    assert c("self-adversarial loss") == "self-adversarial-negative-sampling-loss"
+    assert c("pointwise hinge loss") == "pointwise-hinge-loss"        # pointwise != pairwise
+
+
+def test_plus_variants_hyphens_and_alias_chains(norm):
+    assert norm.kge_model("R-GCN+")[0] != norm.kge_model("R-GCN")[0]
+    assert norm.ns_method("HaSa+")[0] != norm.ns_method("HaSa")[0]
+    assert norm.dataset("FB15K+")[0] != norm.dataset("FB15K")[0]
+    assert norm.ns_method("in-batch + pre-batch")[0] == norm.ns_method("in-batch+pre-batch")[0]
+    assert norm.kge_model("DIST-MULT")[0] == "distmult" and norm.kge_model("KB_LRN")[0] == "kblrn"
+    assert norm.kge_model("Commonsense-Aware Knowledge Embedding") is None   # alias -> CAKE -> null
+
+
+def test_text_check_matching():
+    from no_facts_pipeline.cli.check_text import content_window, found, url_key
+    assert not found("R-GCN", "results of R-GCN+ on FB15k", "precision", False)
+    assert found("R-GCN+", "results of R-GCN+ on FB15k", "precision", False)
+    assert not found("FB15k", "on FB15k-237 only", "precision", True)
+    assert content_window("SME (bilinear)", "| SME | linear | bilinear |")
+    assert not content_window("HaSa+", "HaSa improves")                # one word: exact match only
+    assert not content_window("NELL-995 V1", "FB15k-237 V1 and NELL-995-ext", True)
+    assert url_key("https://github.com/x/Y.git/") == "github.com/x/y"

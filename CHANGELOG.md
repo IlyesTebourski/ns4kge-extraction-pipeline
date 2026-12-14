@@ -1,0 +1,20 @@
+# Changelog
+
+## Unreleased (v3 post-processing, 2026-12-14)
+
+Normalisation (`normalization/aliases.json`, `core/normalize.py`, `core/converters.py`), shared by the three runs:
+- Tasks: closed list of six (link prediction, triple classification, relation prediction, entity alignment, inductive link prediction, inductive relation prediction); other tasks are rejected. Inductive is a task (from the table or the dataset name), no longer an evaluation setting.
+- Metrics: open list; calibration metrics (ECE, NLL, Brier) excluded; plain AUC on Countries read as AUC-PR; lower-is-better metrics (MR, MedR, AMR) taken from the vocabulary.
+- Datasets: regex table with exclusions (averages, "Unknown", noisy variants "X 10%", "unaware filtered" protocol); time-aware filtering kept as the base dataset.
+- Hardware (regex to a canonical device), optimizers (full names to acronyms), losses (72 aliases into families: margin-based ranking, self-adversarial NS, cross-entropy, BCE, logistic, NLL, MSE).
+- NS methods (aliases, seven categories incl. non-sampling) and KGE models (aliases, five families incl. rule- and path-based; NS methods given as models dropped).
+- `scripts/find_acronyms.py`: full name -> acronym aliases found in the articles ("Full Name (ACR)"), with a guard against generic names.
+- `slug()` keeps a trailing "+" (HaSa+ != HaSa, FB15K+ != FB15K) and turns it into "-plus"; alias chains are resolved to their end (a chain reaching null is null); names that differ from a known one only by hyphens are mapped to it.
+- Bug fix: bounded metrics read only from the bounded-metric collection.
+
+Validation:
+- `nofacts-check-text`: deterministic text check of every raw extracted item (precision with strict match and a composite-label window, wrong type, abstentions, context-supported items), pooled relative recall over the runs, candidates missed by all runs, code repositories checked by URL.
+- `nofacts-judge`: LLM judge of the configurations on the deduplicated union of the runs (blind to the extractor), with one canary per article, three verdicts (supported / contradicted / unverifiable), resumable, retries on rate limits.
+- `data/calibration_articles.txt`: the ten development articles (five calibration articles and the five-article V3 pilot), excluded from every measure.
+
+Tests: 32 (normalisation rules, matching rules of the text check).

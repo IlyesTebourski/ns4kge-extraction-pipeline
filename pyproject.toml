@@ -59,6 +59,8 @@ nofacts-extract = "no_facts_pipeline.cli.extract:main"
 nofacts-build-kg = "no_facts_pipeline.cli.build_kg:main"
 nofacts-validate = "no_facts_pipeline.cli.validate:main"
 nofacts-report = "no_facts_pipeline.cli.report:main"
+nofacts-check-text = "no_facts_pipeline.cli.check_text:main"
+nofacts-judge = "no_facts_pipeline.cli.judge:main"
 nofacts-query = "no_facts_pipeline.cli.query:main"
 
 [build-system]

@@ -175,7 +175,7 @@ def kg_items(g) -> dict[str, dict[str, set]]:
         one = lambda p: g.value(cfg, p)
         out[a]["configurations"].add((s(one(KGE.hasKGEModel)), s(one(KGE.hasNSMethod)), s(one(CORE.hasTask)),
                                       s(one(CORE.hasDataset)), s(one(CORE.hasMetric)),
-                                      s(one(CORE.hasEvaluationSetting)), str(one(CORE.result))))
+                                      str(one(CORE.result))))
     for kind, p in (("proposed", CORE.proposesComponent), ("mentioned", CORE.mentionsComponent),
                     ("code repositories", CORE.codeRepository), ("datasets", CORE.usesDataset)):
         for art, o in g.subject_objects(p):
