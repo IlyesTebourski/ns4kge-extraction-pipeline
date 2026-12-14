@@ -39,6 +39,8 @@ from no_facts_pipeline.core.uris import CORE, KGE, iri
 
 REPO = Path(__file__).resolve().parents[3]
 GENERIC = {"sampling", "negative-sampling", "model", "models", "method", "bilinear", "random"}
+GENERIC_TAIL = {"model", "models", "method", "methods", "embedding", "embeddings", "network", "networks"}
+ARCHITECTURES = {"gcn", "gat", "mlp", "cnn", "rnn", "lstm", "bert", "transformer"}   # ER-MLP, R-GAT are models
 NUMERIC = ("learningRate", "epochs", "batchSize", "embeddingDimension", "nsRatio")
 
 
@@ -85,6 +87,10 @@ def main() -> None:
     names = [r.name for r in runs]
     out = Path(args.out or runs[0].parent / "_kg")
     norm = Normalizer(Path(ONTO) / "ns4kge-kge-vocab.ttl", REPO / "normalization" / "aliases.json")
+    # the judge keys were computed with the normalisation of that day (aliases frozen next to its verdicts)
+    frozen = Path(args.judge) / "aliases_at_judge.json"
+    judged = Normalizer(Path(ONTO) / "ns4kge-kge-vocab.ttl",
+                        frozen if frozen.exists() else REPO / "normalization" / "aliases.json", legacy=True)
     ck = Checker(norm)
     tasks = {s: lab for s, lab in norm.labels["task"].values()}
     keep, verdicts = supported_keys(Path(args.judge))
@@ -129,7 +135,7 @@ def main() -> None:
                 t = json.loads((art_dir / "tables.json").read_text(encoding="utf-8"))
                 kept = []
                 for c in t.get("Configurations") or []:
-                    rk = row_key(c, norm, tasks)
+                    rk = row_key(c, judged, tasks)
                     if rk is None:
                         clean["rows: rejected by normalisation"] += 1
                     elif rk[0] in keep.get(a, set()):
@@ -183,23 +189,34 @@ def main() -> None:
     # build (union with provenance), no top-3 selection
     g, report = build([copies / n for n in names], norm, load_corpus(args.corpus), select=False)
 
-    # isVariantOf: <known component>-<suffix> (TransE-FT, SSP (Xiao et al., 2017), TANS + Freq).
-    # Known = has a family / category or appears in two articles; a suffix rule alone
-    # (Bernoulli NS -> "sampling", SME-bilinear -> "bilinear") would be wrong.
+    # isVariantOf:
+    # - <known component>-<qualifier> (TransE-FT, RotatE+TransH, TANS + Freq), known = with a
+    #   family / category or in two articles or more;
+    # - <method>-<component with a family> (LiftNet-TransE, NoiGAN-TransE, Op-TransR): a model
+    #   combined with a method is a variant of that model. The base must have a family here:
+    #   a bare suffix rule linked "Bernoulli negative sampling" to "sampling".
     variants = Counter()
     for cls, kind in ((KGE.KGEModel, "kge-model"), (KGE.NSMethod, "ns-method")):
         nodes = set(g.subjects(RDF.type, cls))
         slugs = {str(n).rsplit("/", 1)[1]: n for n in nodes}
         n_arts = {s: len(set(g.subjects(CORE.proposesComponent, n)) | set(g.subjects(CORE.mentionsComponent, n))
                          | set(g.subjects(CORE.evaluatesComponent, n))) for s, n in slugs.items()}
-        known = sorted((s for s, n in slugs.items() if len(s) >= 3 and s not in GENERIC
-                        and ((n, CORE.hasFamily, None) in g or n_arts[s] >= 2)), key=len, reverse=True)
+        fam = {s for s, n in slugs.items() if (n, CORE.hasFamily, None) in g}
+        known = sorted((s for s in slugs if len(s) >= 3 and s not in GENERIC and (s in fam or n_arts[s] >= 2)),
+                       key=len, reverse=True)
+        with_family = [s for s in known if s in fam]
+        def prefix_ok(s, b_):        # "Simple Model" is not a variant of SimplE
+            return s.startswith(b_ + "-") and s[len(b_) + 1:] not in GENERIC_TAIL
+
+        def suffix_ok(s, b_):        # one-word bases only, not architectures, not "self-<base>"
+            return ("-" not in b_ and b_ not in ARCHITECTURES and s.endswith("-" + b_)
+                    and s != "self-" + b_)
         for s, node in slugs.items():
-            for b_ in known:
-                if b_ != s and s.startswith(b_ + "-"):
-                    g.add((node, CORE.isVariantOf, slugs[b_]))
-                    variants[kind] += 1
-                    break
+            base = next((b_ for b_ in known if b_ != s and prefix_ok(s, b_)), None) \
+                or next((b_ for b_ in with_family if b_ != s and suffix_ok(s, b_)), None)
+            if base:
+                g.add((node, CORE.isVariantOf, slugs[base]))
+                variants[kind] += 1
     kg_metadata(g)
     g.parse(Path(ONTO) / "ns4kge-kge-vocab.ttl")
     out.mkdir(parents=True, exist_ok=True)

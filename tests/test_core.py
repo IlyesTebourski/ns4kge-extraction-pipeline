@@ -420,3 +420,25 @@ def test_text_check_matching():
     assert not content_window("HaSa+", "HaSa improves")                # one word: exact match only
     assert not content_window("NELL-995 V1", "FB15k-237 V1 and NELL-995-ext", True)
     assert url_key("https://github.com/x/Y.git/") == "github.com/x/y"
+
+
+def test_strip_qualifiers():
+    from no_facts_pipeline.core.normalize import strip_qualifiers as f
+    assert f("TransR (Lin et al., 2015b)") == "TransR"
+    assert f("ERAS Shimin et al. (2021)") == "ERAS"
+    assert f("UltraE (q=80)") == "UltraE"
+    assert f("HolE (reimplementation, dim=256)") == "HolE"
+    assert f("CompGCN (ConvE)") == "CompGCN"                 # never the inner model
+    assert f("Semantic Matching Energy (SME)") == "SME"      # acronym kept
+    assert f("DistMult (Toutanova and Chen, 2015)") == "DistMult"
+    assert f("R-GCN+") == "R-GCN+"
+    assert f("(ours)") == "(ours)"
+
+
+def test_percent_groups():
+    from decimal import Decimal as D
+    from no_facts_pipeline.core.normalize import to_proportions as f
+    assert f([D("0.949"), D("0.95"), D("93.8")]) == [D("0.949"), D("0.95"), D("0.938")]
+    assert f([D("0.394"), D("0.39"), D("189")]) == [D("0.394"), D("0.39"), D("1.89")]   # 1.89 rejected later
+    assert f([D("80.5"), D("59.9"), D("0.3")]) == [D("0.805"), D("0.599"), D("0.003")]
+    assert f([D("0.5"), D("0.4")]) == [D("0.5"), D("0.4")]

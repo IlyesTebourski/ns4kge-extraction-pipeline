@@ -47,12 +47,34 @@ def resolve_chains(aliases: dict) -> dict:
     return out
 
 
+CITATION_RE = re.compile(
+    r"\s*\(?\b[A-Z][\w\-\u00C0-\u017F']+(?: et al\.?| and [A-Z][\w\-\u00C0-\u017F']+)?,?\s*\(?(?:19|20)\d\d[a-z]?\)?")
+PAREN_RE = re.compile(r"\s*(?:\([^()]*\)\)?|\[[^\[\]]*\])")   # also "[3 hop]"
+
+
+def strip_qualifiers(name: str) -> str:
+    """Component name without what a table cell adds to it: a citation ("TransR (Lin et al.,
+    2015b)", "ERAS Shimin et al. (2021)") and parentheses holding a setting, a version or an
+    inner part ("UltraE (q=80)", "HolE (base)", "CompGCN (ConvE)"). If the parenthesis holds the
+    acronym of a multi-word name ("Semantic Matching Energy (SME)"), the acronym is kept."""
+    text = clean_label(name)
+    m = re.fullmatch(r"(.+?)\s*\(\s*([A-Za-z][\w\-+]{1,11})\s*\)", text)
+    if m and len(m.group(1).split()) >= 2 and m.group(2)[0].lower() == m.group(1)[0].lower() \
+            and sum(ch.isupper() for ch in m.group(2)) >= 2:
+        return m.group(2)
+    text = CITATION_RE.sub("", text)
+    text = PAREN_RE.sub("", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;")
+    return text or clean_label(name)
+
+
 def clean_label(s: str) -> str:
     return re.sub(r"\s+", " ", str(s)).strip()
 
 
 class Normalizer:
-    def __init__(self, vocab_path: str | Path, aliases_path: str | Path):
+    def __init__(self, vocab_path: str | Path, aliases_path: str | Path, legacy: bool = False):
+        self.strip = not legacy   # strip citations and parentheses from component names (legacy: keys as judged on 2026-12-14)
         g = self.vocab = Graph().parse(vocab_path)
         core = Namespace("https://w3id.org/ns4kge/core#")
         self.labels: dict[str, dict[str, tuple[str, str]]] = {"task": {}, "metric": {}}
@@ -78,10 +100,13 @@ class Normalizer:
         self.ns_category = a["ns_category"]
         self.kge_family = a["kge_family"]
         # Known names without hyphens, so that "DIST-MULT" or "KB_LRN" reach DistMult / KBLRN.
-        self.compact = {kind: {k.replace("-", ""): k for k in sorted(known, key=len)}
-                        for kind, known in (
-                            ("kge", {v for v in self.kge_aliases.values() if v} | set(self.kge_family)),
-                            ("ns", {v for v in self.ns_aliases.values() if v} | set(self.ns_category)))}
+        # A known name that is itself an alias points to its target ("r-gcn" -> "rgcn");
+        # legacy=True keeps the earlier lookup, to recompute the keys the judge saw.
+        self.compact = {kind: {k.replace("-", ""): (k if legacy else al.get(k, k))
+                               for k in sorted(known, key=len) if legacy or al.get(k, k)}
+                        for kind, known, al in (
+                            ("kge", {v for v in self.kge_aliases.values() if v} | set(self.kge_family), self.kge_aliases),
+                            ("ns", {v for v in self.ns_aliases.values() if v} | set(self.ns_category), self.ns_aliases))}
         self.metric_aliases = a.get("metric_aliases", {})
         self.hardware_rx = [(re.compile(rx), canon) for rx, canon in a.get("hardware", {}).items()]
         self.setting_aliases = {"optimizer": a.get("optimizer_aliases", {}),
@@ -146,6 +171,9 @@ class Normalizer:
         if not name or slug(name) in ("", "unknown", "none"):
             return None
         s = slug(name)
+        if self.strip and s not in self.kge_aliases:   # an alias may name a qualified form on purpose
+            name = strip_qualifiers(name)
+            s = slug(name)
         if s in self.kge_aliases:
             target = self.kge_aliases[s]
             return (target, clean_label(name)) if target else None   # null = not a KGE model
@@ -157,6 +185,15 @@ class Normalizer:
         s = slug(name)
         if re.fullmatch(r"unknown(-\d+)?|none", s):
             return None
+        if self.strip and s not in self.ns_aliases:
+            name = strip_qualifiers(name)
+            s = slug(name)
+            # "self-adversarial negative sampling method / strategy / technique"
+            bare = re.sub(r"-(methods?|strateg(?:y|ies)|techniques?|approach(?:es)?|schemes?)$", "", s)
+            if bare != s and "-" in bare:
+                s = bare
+            if re.fullmatch(r"unknown(-\d+)?|none|", s):
+                return None
         if s in self.ns_aliases:
             target = self.ns_aliases[s]
             return (target, clean_label(name)) if target else None
@@ -213,8 +250,10 @@ def format_decimal(d: Decimal) -> str:
 
 
 def to_proportions(values: list[Decimal]) -> list[Decimal]:
-    """A group of results of one bounded metric in one table is a percentage
-    group if any value exceeds 1; then every value of the group is divided by 100."""
-    if any(v > 1 for v in values):
-        return [v / 100 for v in values]
-    return values
+    """Results of one bounded metric in one table, without a '%' sign. A value above 1 is a
+    percentage. A value of at most 1 is a percentage only if at least half the values of the group (values
+    above 100, rejected later, aside) exceed 1: a table can mix proportions and one percentage
+    (0.949 and 93.8), and one out-of-range value (189) must not convert the group."""
+    plausible = [v for v in values if v <= 100]
+    percent = sum(v > 1 for v in plausible) >= len(plausible) / 2     # tie: percent
+    return [v / 100 if v > 1 or percent else v for v in values]

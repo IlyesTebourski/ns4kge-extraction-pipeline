@@ -317,7 +317,7 @@ class KGBuilder:
 
         # Percentages -> proportions (bounded metrics only).
         # 1) a value written with '%' is a percentage, whatever its size;
-        # 2) other values: per (table, metric), the group is in percent if any value > 1.
+        # 2) other values: per (table, metric), see to_proportions (above 1, or most of the group above 1).
         values = [r[4] for r in rows]
         groups = defaultdict(list)
         for i, (cfg, _, metric, _, _) in enumerate(rows):
@@ -330,8 +330,7 @@ class KGBuilder:
                 groups[(cfg.get("sourceTable") or "", metric[0])].append(i)
         for idx in groups.values():
             converted = to_proportions([values[i] for i in idx])
-            if converted[0] != values[idx[0]]:
-                self.report["results-percent-inferred"] += len(idx)
+            self.report["results-percent-inferred"] += sum(c != values[i] for i, c in zip(idx, converted))
             for i, v in zip(idx, converted):
                 values[i] = v
 

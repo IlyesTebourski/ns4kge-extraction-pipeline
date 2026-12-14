@@ -24,4 +24,13 @@ Final KG (`nofacts-fuse`, `cli/fuse.py`):
 - SHACL validation, `stats.json` (components, variants, families, configurations per number of runs, cleaning counts), `build_report.json`.
 - `cli/judge.py`: `row_key()` shared with the fusion.
 
-Tests: 32 (normalisation rules, matching rules of the text check).
+Cleaning of components and scores (after review of the final KG):
+- `strip_qualifiers()`: component names lose citations ("TransR (Lin et al., 2015b)") and parentheses or brackets holding a setting, a version or an inner part ("UltraE (q=80)", "HolE (base)", "PathG-RNN [3 hop]"); an acronym in parentheses is kept ("Semantic Matching Energy (SME)"). NS names lose a trailing "method / strategy / technique / approach".
+- 83 null aliases curated by hand from the one-article names: ablation rows, ensemble weightings, attacks, distillation methods, losses, placeholders ("Our Methods"), NS methods given as models; a few merges (DistMul, MuRE/MuRP d=..., HolEX variants, RGCN).
+- Compact (hyphen-free) lookup resolves through the aliases (RGCN and R-GCN are one model).
+- Bug fix, percentages: a value above 1 of a bounded metric is a percentage; a value of at most 1 only when at least half of the group (table, metric) exceeds 1, values above 100 aside. The former rule (any value > 1 converts the group) divided 0.949 by 100 in A102 and A043.
+- `isVariantOf` also links <method>-<model with a family> (LiftNet-TransE), with guards (one-word bases, not GCN/MLP/GAT, not "self-<base>", not "<base> model").
+- `nofacts-fuse` recomputes the judge keys with the aliases frozen next to the verdicts (`aliases_at_judge.json`, `Normalizer(legacy=True)`).
+- `queries/cq05.rq`: counted no missing parameter (BIND inside OPTIONAL); rewritten with EXISTS.
+
+Tests: 34 (normalisation rules, matching rules of the text check, qualifiers, percentage groups).
