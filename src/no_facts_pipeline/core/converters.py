@@ -40,6 +40,7 @@ REPO_RE = re.compile(r"https?://(?:www\.)?(github|gitlab)\.com/([\w.-]+)/([\w.-]
 # an inductive split is often only visible in the dataset name ("WN18RR v1", "fb237_v2", "Wikidata5M-Ind", "NELL-995-ind").
 INDUCTIVE_NAME_RE = re.compile(r"(?i)(?:^|[^a-z])(?:ind|inductive)(?:[^a-z]|$)|(?:^|[^a-z0-9])v[1-4](?:[^0-9]|$)")
 TOP_K = 3
+PERCENT_RE = re.compile(r"\s*[-+]?\d[\d.,]*\s*%\s*$")
 COUNTRIES_RE = re.compile(r"(?i)countries|^s[123]$")
 
 
@@ -323,7 +324,7 @@ class KGBuilder:
         for i, (cfg, _, metric, _, _) in enumerate(rows):
             if not self.n.is_bounded(metric[0]):
                 continue
-            if "%" in str(cfg.get("result")):
+            if PERCENT_RE.match(str(cfg.get("result"))):     # "53.5%", not "0.535 (15%)"
                 values[i] = values[i] / 100
                 self.report["results-percent-sign"] += 1
             else:
