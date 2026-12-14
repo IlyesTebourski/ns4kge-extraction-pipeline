@@ -303,3 +303,13 @@ def test_not_results_tables_by_caption():
     assert nr("Table 11: Effects of batch size on FB15k-237.")
     assert nr("Table 2: Effect of evaluation protocols on recent methods: results.") is None
     assert nr("Unlabelled table 4") is None
+
+
+def test_hyperparameter_tables_by_caption():
+    from no_facts_pipeline.core.loaders import HYPERPARAM_CAPTION_RE as hp
+    assert hp.search("Table 3: The search space of six hyper-parameters.")
+    assert hp.search("Table 4: Optimal configurations for link prediction tasks.")
+    assert hp.search("Table 6: Optimal Configurations")
+    assert hp.search("Table 6: Experimental settings. Dim. denotes embedding dimension.")
+    assert not hp.search("Table 2: Results; we follow the experimental setting of Sun et al.")
+    assert not hp.search("Table 5: Link prediction results on FB15k-237.")

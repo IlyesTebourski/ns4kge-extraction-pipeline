@@ -143,7 +143,8 @@ def extract_tables(path: str | Path) -> list[dict]:
 
 HYPERPARAM_CAPTION_RE = re.compile(
     r"hyper-?\s?param|parameter settings?|training (details|settings|configuration)"
-    r"|implementation details|search (space|range)|best (settings|configuration)",
+    r"|implementation details|search (space|range)|best (settings|configuration)"
+    r"|optimal (configurations?|settings?|parameters|hyper)|experimental settings?\.",
     re.IGNORECASE,
 )
 
