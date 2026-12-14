@@ -17,4 +17,11 @@ Validation:
 - `nofacts-judge`: LLM judge of the configurations on the deduplicated union of the runs (blind to the extractor), with one canary per article, three verdicts (supported / contradicted / unverifiable), resumable, retries on rate limits.
 - `data/calibration_articles.txt`: the ten development articles (five calibration articles and the five-article V3 pilot), excluded from every measure.
 
+Final KG (`nofacts-fuse`, `cli/fuse.py`):
+- union of the three runs, filtered by the two validations: configurations confirmed by the judge (contradicted and unverifiable removed, no top-3 selection: `build(..., select=False)`), body items confirmed by the text check (`nofacts-check-text --all-articles`, development articles included);
+- role of a component (proposed / mentioned): first run (Opus) if it has the item, else the role the other runs agree on, else mentioned; numeric training settings from the first run only;
+- `isVariantOf`: `<known component>-<qualifier>` (known = with a family or in two articles or more; generic suffixes such as "sampling" excluded);
+- SHACL validation, `stats.json` (components, variants, families, configurations per number of runs, cleaning counts), `build_report.json`.
+- `cli/judge.py`: `row_key()` shared with the fusion.
+
 Tests: 32 (normalisation rules, matching rules of the text check).

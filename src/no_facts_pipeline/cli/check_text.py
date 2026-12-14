@@ -206,6 +206,8 @@ def main() -> None:
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--md-dir", required=True)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--all-articles", action="store_true",
+                    help="every article of every run (for the KG), development articles included")
     args = ap.parse_args()
     norm = Normalizer(Path(ONTO) / "ns4kge-kge-vocab.ttl", REPO / "normalization" / "aliases.json")
     ck = Checker(norm)
@@ -213,7 +215,7 @@ def main() -> None:
     names = [r.name for r in runs]
     out = Path(args.out or runs[0].parent / "_validation" / "text_check")
     out.mkdir(parents=True, exist_ok=True)
-    skip = calibration_ids()
+    skip = set() if args.all_articles else calibration_ids()
     arts = sorted(p.stem for p in Path(args.md_dir).glob("A*.md") if p.stem not in skip)
 
     # 1. extracted items: ext[run][art][cat][key] = {"raws": set, "status": str}
@@ -245,8 +247,11 @@ def main() -> None:
             f |= {norm.hardware(r) for r in raws}
         return f
 
-    common = [a for a in arts if all(a in ext[r] for r in names)]
-    ext = {r: {a: ext[r][a] for a in common} for r in names}
+    if args.all_articles:
+        common = [a for a in arts if any(a in ext[r] for r in names)]
+    else:
+        common = [a for a in arts if all(a in ext[r] for r in names)]
+    ext = {r: {a: ext[r][a] for a in common if a in ext[r]} for r in names}
 
     # 2. precision
     texts = {}

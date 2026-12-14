@@ -125,6 +125,7 @@ class KGBuilder:
     def __init__(self, normalizer: Normalizer, corpus: dict[str, dict]):
         self.n = normalizer
         self.corpus = corpus
+        self.select = True                          # top-3 selection rule (off for the final KG)
         self.g = Graph()
         for p, ns in (("ns4kge", CORE), ("ns4kge-kge", KGE), ("bibo", BIBO), ("prov", PROV),
                       ("dcterms", DCTERMS), ("skos", SKOS)):
@@ -355,7 +356,7 @@ class KGBuilder:
                     self.report[f"inductive-ignored-for-{task[0]}"] += 1
             entries.append({"key": (kge, ns, task, dset, metric), "metric": metric[0],
                             "value": value, "cfg": cfg})
-        selected = select_rows(entries, self.n.lower_is_better)
+        selected = select_rows(entries, self.n.lower_is_better) if self.select else entries
         self.report["configurations-dropped-by-selection"] += len(entries) - len(selected)
 
         for e in selected:
@@ -427,8 +428,11 @@ class KGBuilder:
         return g
 
 
-def build(run_dirs: list[Path], normalizer: Normalizer, corpus: dict) -> tuple[Graph, dict]:
+def build(run_dirs: list[Path], normalizer: Normalizer, corpus: dict,
+          select: bool = True) -> tuple[Graph, dict]:
+    """select=False keeps every row (the final KG keeps every judged-supported row)."""
     b = KGBuilder(normalizer, corpus)
+    b.select = select
     for d in run_dirs:
         b.add_run(Path(d))
     g = b.finish()

@@ -98,6 +98,24 @@ def short(run: str) -> str:
 
 
 # ── union ───────────────────────────────────────────────────────────────────
+def row_key(c: dict, norm: Normalizer, tasks: dict):
+    """Normalised key of one extracted row, with its parts; None if normalisation rejects it."""
+    t = norm.task(c.get("Task") or "")
+    ds_raw = c.get("Dataset") or ""
+    d = norm.dataset(ds_raw)
+    m_raw = c.get("Metric") or ""
+    m = norm.metric(m_raw)
+    v = norm.parse_score(c.get("result"))
+    if not t or t[0] not in tasks or not d or not m or v is None:
+        return None
+    if slug(m_raw) == "auc" and COUNTRIES_RE.search(ds_raw):
+        m = norm.labels["metric"]["auc-pr"]
+    k = norm.kge_model(c.get("KGEModel") or "")
+    ns = norm.ns_method(c.get("NSMethod") or "")
+    key = (t[0], d[0], m[0], k[0] if k else "-", ns[0] if ns else "unknown", str(v.normalize()))
+    return key, t, d, m, ns
+
+
 def union(runs: list[Path], norm: Normalizer) -> dict[str, dict]:
     """art -> {key: {"show": {...}, "runs": set}} with keys normalised as in the KG."""
     tasks = {s: lab for s, lab in norm.labels["task"].values()}
@@ -110,19 +128,10 @@ def union(runs: list[Path], norm: Normalizer) -> dict[str, dict]:
                 continue
             a = f.parent.name
             for c in cfgs:
-                t = norm.task(c.get("Task") or "")
-                ds_raw = c.get("Dataset") or ""
-                d = norm.dataset(ds_raw)
-                m_raw = c.get("Metric") or ""
-                m = norm.metric(m_raw)
-                v = norm.parse_score(c.get("result"))
-                if not t or t[0] not in tasks or not d or not m or v is None:
+                rk = row_key(c, norm, tasks)
+                if rk is None:
                     continue                            # rejected: counted by the text check
-                if slug(m_raw) == "auc" and COUNTRIES_RE.search(ds_raw):
-                    m = norm.labels["metric"]["auc-pr"]
-                k = norm.kge_model(c.get("KGEModel") or "")
-                ns = norm.ns_method(c.get("NSMethod") or "")
-                key = (t[0], d[0], m[0], k[0] if k else "-", ns[0] if ns else "unknown", str(v.normalize()))
+                key, t, d, m, ns = rk
                 e = out[a].setdefault(key, {"runs": set(), "show": {
                     "task": t[1], "dataset": d[1], "metric": m[1],
                     "model": (c.get("KGEModel") or "-").strip(),

@@ -61,6 +61,7 @@ nofacts-validate = "no_facts_pipeline.cli.validate:main"
 nofacts-report = "no_facts_pipeline.cli.report:main"
 nofacts-check-text = "no_facts_pipeline.cli.check_text:main"
 nofacts-judge = "no_facts_pipeline.cli.judge:main"
+nofacts-fuse = "no_facts_pipeline.cli.fuse:main"
 nofacts-query = "no_facts_pipeline.cli.query:main"
 
 [build-system]

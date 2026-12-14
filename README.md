@@ -51,7 +51,13 @@ uv run nofacts-check-text RUN1 RUN2 RUN3 --md-dir PATH/TO/md      # -> runs/_val
 #     (protocol: runs/_validation/protocole_juge.md). Resumable; --dry-run writes the prompts only.
 uv run nofacts-judge RUN1 RUN2 RUN3 --md-dir PATH/TO/md --effort high   # -> runs/_validation/judge/
 
-# 2. Knowledge graph from one or several runs (a configuration found by several runs is one node
+# 1e. Final KG: union of the runs filtered by the two validations (first run = reference for roles
+#     and numeric settings), isVariantOf, SHACL, statistics.
+uv run nofacts-check-text RUN1 RUN2 RUN3 --md-dir PATH/TO/md --all-articles --out runs/_kg/text_check_all
+uv run nofacts-fuse RUN1 RUN2 RUN3 --text-check runs/_kg/text_check_all --judge runs/_validation/judge
+#     -> runs/_kg/{ns4kge_kg_v3.ttl, shacl_report.ttl, stats.json, build_report.json}
+
+# 2. Knowledge graph from one or several runs, without validation (a configuration found by several runs is one node
 #    with several prov:wasGeneratedBy).
 uv run nofacts-build-kg --runs ../ns4kge-kg/runs/sonnet-5-5_v3.1 --corpus PATH/TO/inclus_217.csv \
     --out ../ns4kge-kg/kg/ns4kge_kg.ttl
