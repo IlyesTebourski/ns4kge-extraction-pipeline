@@ -7,8 +7,8 @@ PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
 SELECT ?task ?dataset ?kge ?ns ?metric ?article ?optimizers ?losses ?minResult ?maxResult WHERE {
   {
     SELECT ?task ?dataset ?kge ?ns ?metric ?article (MIN(?r) AS ?minResult) (MAX(?r) AS ?maxResult)
-           (GROUP_CONCAT(DISTINCT ?optLabel; separator=", ") AS ?optimizers)
-           (GROUP_CONCAT(DISTINCT ?lossLabel; separator=", ") AS ?losses)
+           (GROUP_CONCAT(DISTINCT COALESCE(STR(?optLabel), "unreported"); separator=", ") AS ?optimizers)
+           (GROUP_CONCAT(DISTINCT COALESCE(STR(?lossLabel), "unreported"); separator=", ") AS ?losses)
     WHERE {
       ?article ns4kge:hasConfiguration ?config .
       ?config ns4kge:hasTask ?task ; ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ;

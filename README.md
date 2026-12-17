@@ -50,18 +50,21 @@ uv run nofacts-report ../ns4kge-kg/runs/opus-5-5_v3.1 [../ns4kge-kg/runs/gemma-4
 uv run nofacts-check-text RUN1 RUN2 RUN3 --md-dir PATH/TO/md      # -> runs/_validation/text_check/
 
 # 1d. LLM judge of the configurations: deduplicated union of the runs, one canary per article
-#     (protocol: runs/_validation/protocole_juge.md). Resumable; --dry-run writes the prompts only.
+#     (protocol: validation/v3/judge_protocol.md of the KG repository). Resumable; --dry-run writes the prompts only.
 uv run nofacts-judge RUN1 RUN2 RUN3 --md-dir PATH/TO/md --effort high   # -> runs/_validation/judge/
 
 # 1e. Final KG: union of the runs filtered by the two validations (first run = reference for roles
 #     and numeric settings), isVariantOf, SHACL, statistics.
+#     The runs, the judge verdicts, the text check and the corpus table of the released graph are in
+#     the KG repository (runs/, corpus/inclus_217.csv): fusing them gives the released graph.
 uv run nofacts-check-text RUN1 RUN2 RUN3 --md-dir PATH/TO/md --all-articles --out runs/_kg/text_check_all
-uv run nofacts-fuse RUN1 RUN2 RUN3 --text-check runs/_kg/text_check_all --judge runs/_validation/judge
+uv run nofacts-fuse RUN1 RUN2 RUN3 --text-check runs/_kg/text_check_all --judge runs/_validation/judge \
+    --corpus ../ns4kge-kg/corpus/inclus_217.csv
 #     -> runs/_kg/{ns4kge_kg_v3.ttl, shacl_report.ttl, stats.json, build_report.json}
 
 # 2. Knowledge graph from one or several runs, without validation (a configuration found by several runs is one node
 #    with several prov:wasGeneratedBy).
-uv run nofacts-build-kg --runs ../ns4kge-kg/runs/opus-5-5_v3.1 --corpus PATH/TO/inclus_217.csv \
+uv run nofacts-build-kg --runs ../ns4kge-kg/runs/opus-5-5_v3.1 --corpus ../ns4kge-kg/corpus/inclus_217.csv \
     --out ../ns4kge-kg/kg/ns4kge_kg.ttl
 
 # 3. SHACL validation (exit code 1 if the graph does not conform)
@@ -90,6 +93,7 @@ A run folder `runs/<model>_v<prompt version>/` contains:
 
 ## Runs of the released graph
 The KG v3.0.0 was built from three runs with prompts v3.1: `models/opus-5-5.json` (Anthropic API), `models/deepseek-v4-pro-0813.json` and `models/gemma-4-31b.json` (OpenRouter, temperature 0, seed 0, pinned fp8 endpoints), all with low reasoning effort and a 64k-token output limit. The judge is `openai/gpt-6.2-sol` through OpenRouter, high reasoning effort, seed 0.
+Their outputs, the judge verdicts and the text check are published in the KG repository (`runs/`).
 
 ## Identifiers
 Instances use `https://w3id.org/ns4kge/id/<kind>/<slug>` (e.g. `id/kge-model/transe`, `id/dataset/fb15k-237`). A configuration IRI is derived from its content (`id/configuration/<article>/<hash>`), so the same configuration extracted by several runs or models gets the same IRI. Extraction activities are `id/run/<run_id>/<article>/<stream>`.

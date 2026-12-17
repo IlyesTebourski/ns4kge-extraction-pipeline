@@ -139,8 +139,18 @@ def test_competency_queries_answer_on_fixture(norm, tmp_path):
     corpus.write_text((FIX / "corpus.csv").read_text() + "A005,Second synthetic article,2018,,\n")
     g, _ = build([_copy_run(tmp_path, "r1", second_article="A005"),
                   _copy_run(tmp_path, "r2", edit)], norm, load_corpus(corpus))
-    # A005 = copy of A004; r2 changes one A004 result -> divergence for CQ10 / CQ11
+    # A005 = copy of A004; r2 changes one A004 result -> divergence for CQ11 / CQ12
     g.parse(ONTO / "ontology" / "ns4kge-kge-vocab.ttl")
+    # CQ8 needs a separate component evaluated only on an original benchmark.
+    g.parse(data="""
+        @prefix core: <https://w3id.org/ns4kge/core#> .
+        @prefix kge: <https://w3id.org/ns4kge/kge#> .
+        <urn:test:article> <http://purl.org/dc/terms/issued> "2016" ;
+            core:proposesComponent <urn:test:model> ;
+            core:evaluatesComponent <urn:test:model> ;
+            core:usesDataset <https://w3id.org/ns4kge/id/dataset/fb15k> .
+        <urn:test:model> a kge:KGEModel .
+    """, format="turtle")
     answers = {q.stem: len(list(g.query(q.read_text(encoding="utf-8"))))
                for q in sorted((REPO / "queries").glob("cq*.rq"))}
     assert all(n > 0 for n in answers.values()), answers
