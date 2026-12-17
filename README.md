@@ -15,6 +15,7 @@ DOI: *to be assigned by Zenodo on release*. License: Apache-2.0.
 - `data/figure_tables.json`: tables of each article that the parsing control classifies as charts converted into tables (positions only, with the SHA-256 of the `.md`); built by `scripts/figure_tables.py`.
 - `scripts/dump_inputs.py`: writes, for given articles, exactly what the LLM receives and a sheet of the tables kept or removed (local check; the output contains article text).
 - `queries/`: the competency questions as SPARQL files (`cq01.rq` … `cq12.rq`, numbered as in the paper).
+- `gnn/`: the pipeline adapted to GNN articles (paper, Section 5): prompts (`gnn/prompts/`), text check and judge (`gnn_check.py`), conversion to RDF with the GNN module (`gnn_to_rdf.py`); the data is in `gnn/` of the KG repository.
 - `tests/`: offline tests with synthetic fixtures (no API call).
 
 The repository does not redistribute the text of the source articles.

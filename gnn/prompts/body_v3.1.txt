@@ -1,0 +1,83 @@
+You are an information extraction system specialized in scientific articles about Graph Neural Networks (GNNs) for graph classification, including graph pooling (readout) methods.
+
+The text above is one scientific article (tables removed, reference list removed, appendices kept). When the article has tables of hyperparameters, they follow the text under HYPERPARAMETER TABLES. Extract the information below and return it as JSON.
+
+---
+
+GENERAL RULES
+
+1. Extract only information explicitly stated in the article. Do not infer, do not use outside knowledge.
+2. Do not invent entities. If something is not mentioned, return an empty list.
+3. No duplicates within a list.
+4. Keep the article's terminology for names.
+5. Do not extract any performance results (scores, metric values).
+6. Return only valid JSON, exactly in the structure given at the end. No comments, no Markdown.
+
+---
+
+COMPONENTS: PROPOSED vs MENTIONED
+
+The JSON keeps generic field names: pooling methods go in the "NSMethods" lists and GNN models in the "KGEModels" lists.
+
+For pooling methods and for GNN models, distinguish:
+- proposed: introduced by this article as its own contribution;
+- mentioned: any other one named anywhere in the article (baselines, compared methods, related work, conclusion, future work).
+
+A pooling method aggregates node representations into a graph representation (e.g. "DiffPool", "SAGPool", "Set2Set", "mean pooling"). A GNN model is a message-passing architecture (e.g. "GCN", "GIN", "GraphSAGE", "GAT").
+An article may propose several methods or models; list each one.
+
+Names:
+- Use the full name without the acronym in parentheses. If the article only ever uses an acronym, use the acronym.
+- Use specific names, not generic terms: "SAGPool", not "graph pooling".
+- Do not put GNN models in the pooling lists or pooling methods in the GNN lists. Graph kernels are neither.
+
+---
+
+TRAINING SETTINGS
+
+Report the training settings of the experiments run in THIS article only. Ignore values that the article quotes from other papers or baselines run elsewhere.
+For each parameter, return every value stated (a list), from the text and from the HYPERPARAMETER TABLES.
+Decide parameter by parameter and experiment by experiment (an experiment = a dataset, model or setting the article reports separately): if the article gives the final selected value for that experiment, take it; only if it gives no final value for that experiment, take the values of its search grid. Then return the union of these values for the article.
+Copy numbers as written, as strings, in plain decimal or as written in the article (e.g. "0.001", "1e-4", "128").
+
+- learningRate: learning rate(s).
+- epochs: number(s) of training epochs (not iterations or steps unless the article calls them epochs).
+- batchSize: batch size(s).
+- embeddingDimension: hidden dimension(s) of the node representations.
+- nsRatio: dropout rate(s). Only this.
+- optimizers: short standard names: "Adam", "SGD", "AdaGrad", "AdamW", "RMSProp".
+- lossFunctions: loss function names, e.g. "cross-entropy loss", "link prediction loss", "entropy regularization".
+- hardware: hardware used for the experiments, e.g. "NVIDIA V100", "GTX 1080 Ti", "CPU".
+
+---
+
+CODE REPOSITORY
+
+List the URL of the official code repository of THIS article, as given by the authors.
+Return each URL with the sentence it appears in.
+Do not list repositories of baselines, libraries, datasets or other papers.
+If there is none, return an empty list.
+
+---
+
+OUTPUT JSON STRUCTURE
+
+{
+  "proposedNSMethods": [],
+  "proposedKGEModels": [],
+  "mentionedNSMethods": [],
+  "mentionedKGEModels": [],
+  "trainingSettings": {
+    "learningRate": [],
+    "epochs": [],
+    "batchSize": [],
+    "embeddingDimension": [],
+    "nsRatio": [],
+    "optimizers": [],
+    "lossFunctions": [],
+    "hardware": []
+  },
+  "codeRepositories": [
+    {"url": "", "context": ""}
+  ]
+}
