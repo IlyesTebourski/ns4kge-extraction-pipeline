@@ -4,7 +4,7 @@ LLM-assisted pipeline that extracts experimental configurations from scientific 
 
 ## Version
 `v3.0.0` (ESWC 2027). Previous versions (`v1.0.x`, ISWC 2026) remain available as git tags and on Zenodo.
-DOI: *to be assigned by Zenodo on release*. License: Apache-2.0.
+DOI: [10.5281/zenodo.25319165](https://doi.org/10.5281/zenodo.25319165). License: Apache-2.0.
 
 ## Contents
 - `src/no_facts_pipeline/core/`: loading of parsed articles (`loaders.py`), normalisation (`normalize.py`), LLM calls (`llm.py`), JSON parsing (`parsers.py`), JSON → RDF conversion (`converters.py`).

@@ -3,6 +3,7 @@ message: "If you use this pipeline in scientific work, please cite the associate
 title: "NS4KGE Extraction Pipeline"
 version: "3.0.0"
 date-released: 2026-12-17
+doi: 10.5281/zenodo.25319165
 authors:
   - given-names: "Ilyes"
     family-names: "Tebourski"
