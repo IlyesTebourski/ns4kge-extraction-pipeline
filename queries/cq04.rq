@@ -1,14 +1,14 @@
-# CQ4 - Which (dataset, KGE model, NS method) combinations are the most frequent?
+# CQ4 - Which KGE models and NS methods are evaluated in the same articles?
+# Article level: a KGE model and an NS method co-occur when both are evaluated in an article,
+# whether or not in the same configuration (property chain evaluatesComponent).
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
-PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-PREFIX prov: <http://www.w3.org/ns/prov#>
 
-SELECT ?dataset ?kge ?ns (COUNT(DISTINCT ?article) AS ?nbArticles) (COUNT(DISTINCT ?config) AS ?nbConfigs) WHERE {
-  ?article ns4kge:hasConfiguration ?config .
-  ?config ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ; ns4kge-kge:hasNSMethod ?ns .
+SELECT ?kge ?ns (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?article ns4kge:evaluatesComponent ?kge , ?ns .
+  ?kge a ns4kge-kge:KGEModel .
+  ?ns a ns4kge-kge:NSMethod .
 }
-GROUP BY ?dataset ?kge ?ns
-ORDER BY DESC(?nbArticles) DESC(?nbConfigs)
+GROUP BY ?kge ?ns
+ORDER BY DESC(?nbArticles)
 LIMIT 30

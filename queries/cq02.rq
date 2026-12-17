@@ -1,4 +1,4 @@
-# CQ2 - Which KGE models are most often combined with each negative sampling method?
+# CQ2 - Which KGE models are most often combined with each NS method?
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -10,4 +10,4 @@ SELECT ?ns ?kge (COUNT(DISTINCT ?article) AS ?nbArticles) (COUNT(DISTINCT ?confi
   ?config ns4kge-kge:hasNSMethod ?ns ; ns4kge-kge:hasKGEModel ?kge .
 }
 GROUP BY ?ns ?kge
-ORDER BY ?ns DESC(?nbArticles)
+ORDER BY DESC(?nbArticles) DESC(?nbConfigs) ?ns

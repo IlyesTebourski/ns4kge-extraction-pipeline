@@ -1,29 +1,18 @@
-# CQ11 - For the same experiment (task, dataset, KGE model, NS method, metric), do articles reporting different optimizers or loss functions report different results? (training settings are reported per article, not per configuration)
+# CQ11 - Which identical configurations (task, dataset, KGE model, NS method, metric) are reported by several articles with diverging results?
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
 
-SELECT ?task ?dataset ?kge ?ns ?metric ?article ?optimizers ?losses ?minResult ?maxResult WHERE {
-  {
-    SELECT ?task ?dataset ?kge ?ns ?metric ?article (MIN(?r) AS ?minResult) (MAX(?r) AS ?maxResult)
-           (GROUP_CONCAT(DISTINCT STR(?opt); separator=", ") AS ?optimizers)
-           (GROUP_CONCAT(DISTINCT STR(?loss); separator=", ") AS ?losses)
-    WHERE {
-      ?article ns4kge:hasConfiguration ?config .
-      ?config ns4kge:hasTask ?task ; ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ;
-              ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasMetric ?metric ; ns4kge:result ?r .
-      OPTIONAL { ?article ns4kge:hasTrainingSettings/ns4kge:hasOptimizer ?opt }
-      OPTIONAL { ?article ns4kge:hasTrainingSettings/ns4kge:hasLossFunction ?loss }
-    }
-    GROUP BY ?task ?dataset ?kge ?ns ?metric ?article
-  }
-  {
-    SELECT ?task ?dataset ?kge ?ns ?metric WHERE {
-      ?a ns4kge:hasConfiguration ?c .
-      ?c ns4kge:hasTask ?task ; ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ;
-         ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasMetric ?metric .
-    }
-    GROUP BY ?task ?dataset ?kge ?ns ?metric
-    HAVING (COUNT(DISTINCT ?a) > 1)
-  }
+SELECT ?task ?dataset ?kge ?ns ?metric
+  (COUNT(DISTINCT ?article) AS ?nbArticles) (MIN(?r) AS ?minResult) (MAX(?r) AS ?maxResult) (MAX(?r) - MIN(?r) AS ?spread) ((MAX(?r) - MIN(?r)) / MAX(?r) AS ?relativeSpread)
+WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasTask ?task ; ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ;
+          ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasMetric ?metric ; ns4kge:result ?r .
 }
-ORDER BY ?task ?dataset ?kge ?ns ?metric ?minResult
+GROUP BY ?task ?dataset ?kge ?ns ?metric
+HAVING (COUNT(DISTINCT ?article) > 1 && MAX(?r) > MIN(?r))
+ORDER BY DESC(?relativeSpread)
+LIMIT 20

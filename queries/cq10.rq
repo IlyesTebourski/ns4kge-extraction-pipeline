@@ -1,18 +1,18 @@
-# CQ10 - Which identical configurations (task, dataset, KGE model, NS method, metric) are reported by several articles with diverging results?
+# CQ10 - Which articles do not report some training parameters?
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
-PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-PREFIX prov: <http://www.w3.org/ns/prov#>
 
-SELECT ?task ?dataset ?kge ?ns ?metric
-  (COUNT(DISTINCT ?article) AS ?nbArticles) (MIN(?r) AS ?minResult) (MAX(?r) AS ?maxResult) (MAX(?r) - MIN(?r) AS ?spread)
-WHERE {
-  ?article ns4kge:hasConfiguration ?config .
-  ?config ns4kge:hasTask ?task ; ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ;
-          ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasMetric ?metric ; ns4kge:result ?r .
+SELECT ?article ?learningRate ?epochs ?batchSize ?embeddingDimension ?nsRatio ?optimizer ?lossFunction ?hardware WHERE {
+  ?article a ns4kge:Article .
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:learningRate ?x }, "ok", "missing") AS ?learningRate)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:epochs ?x }, "ok", "missing") AS ?epochs)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:batchSize ?x }, "ok", "missing") AS ?batchSize)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge-kge:embeddingDimension ?x }, "ok", "missing") AS ?embeddingDimension)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge-kge:nsRatio ?x }, "ok", "missing") AS ?nsRatio)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hasOptimizer ?x }, "ok", "missing") AS ?optimizer)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hasLossFunction ?x }, "ok", "missing") AS ?lossFunction)
+  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hardware ?x }, "ok", "missing") AS ?hardware)
+  FILTER (?learningRate = "missing" || ?epochs = "missing" || ?batchSize = "missing" || ?embeddingDimension = "missing"
+          || ?nsRatio = "missing" || ?optimizer = "missing" || ?lossFunction = "missing" || ?hardware = "missing")
 }
-GROUP BY ?task ?dataset ?kge ?ns ?metric
-HAVING (COUNT(DISTINCT ?article) > 1 && MAX(?r) > MIN(?r))
-ORDER BY DESC(?spread)
-LIMIT 20
+ORDER BY ?article

@@ -1,13 +1,24 @@
-# CQ8 - Which negative sampling methods have been evaluated on a given dataset (here FB15k-237)?
+# CQ8 - Which methods and models proposed in the corpus were evaluated only on benchmarks with known test leakage?
+# Leaky benchmarks: FB15k and WN18, whose inverse relations leak test triples into training.
+# A component counts when an article evaluating it uses FB15k or WN18, and no article evaluating it
+# uses the corrected versions FB15k-237 or WN18RR (both conditions at article level).
+# The result lists candidates, to be checked by hand (e.g. a corrected version under another name).
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-PREFIX prov: <http://www.w3.org/ns/prov#>
+PREFIX id: <https://w3id.org/ns4kge/id/dataset/>
 
-SELECT ?ns (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
-  ?article ns4kge:hasConfiguration ?config .
-  ?config ns4kge:hasDataset <https://w3id.org/ns4kge/id/dataset/fb15k-237> ; ns4kge-kge:hasNSMethod ?ns .
+SELECT ?component ?type (MIN(?year) AS ?proposedIn) WHERE {
+  ?proposer ns4kge:proposesComponent ?component ; dcterms:issued ?year .
+  ?component a ?type .
+  FILTER(?type IN (ns4kge-kge:KGEModel, ns4kge-kge:NSMethod))
+  ?article ns4kge:evaluatesComponent ?component ; ns4kge:usesDataset ?leaky .
+  FILTER(?leaky IN (id:fb15k, id:wn18))
+  FILTER NOT EXISTS {
+    ?other ns4kge:evaluatesComponent ?component ; ns4kge:usesDataset ?fixed .
+    FILTER(?fixed IN (id:fb15k-237, id:wn18rr))
+  }
 }
-GROUP BY ?ns
-ORDER BY DESC(?nbArticles)
+GROUP BY ?component ?type
+ORDER BY ?type ?proposedIn ?component

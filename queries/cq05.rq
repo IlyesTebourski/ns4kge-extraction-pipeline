@@ -1,16 +1,15 @@
-# CQ5 - For each training parameter, in how many articles is it reported or missing?
-# "Reported" means present in the KG; a missing value can also be an extraction miss.
+# CQ5 - Which configurations are the most frequent for link prediction?
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
 
-SELECT ?parameter (SUM(IF(?has, 1, 0)) AS ?nbReported) (SUM(IF(?has, 0, 1)) AS ?nbMissing) WHERE {
-  VALUES (?parameter ?p) {
-    ("learningRate" ns4kge:learningRate) ("epochs" ns4kge:epochs) ("batchSize" ns4kge:batchSize)
-    ("embeddingDimension" ns4kge-kge:embeddingDimension) ("nsRatio" ns4kge-kge:nsRatio)
-    ("optimizer" ns4kge:hasOptimizer) ("lossFunction" ns4kge:hasLossFunction) ("hardware" ns4kge:hardware)
-  }
-  ?article a ns4kge:Article .
-  BIND(EXISTS { ?article ns4kge:hasTrainingSettings ?ts . ?ts ?p ?v } AS ?has)
+SELECT ?dataset ?kge ?ns ?metric (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?article ns4kge:hasConfiguration ?config .
+  ?config ns4kge:hasTask <https://w3id.org/ns4kge/id/task/link-prediction> ;
+          ns4kge:hasDataset ?dataset ; ns4kge-kge:hasKGEModel ?kge ; ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasMetric ?metric .
 }
-GROUP BY ?parameter
-ORDER BY DESC(?nbMissing)
+GROUP BY ?dataset ?kge ?ns ?metric
+ORDER BY DESC(?nbArticles)
+LIMIT 20

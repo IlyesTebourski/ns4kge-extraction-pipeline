@@ -1,4 +1,4 @@
-# CQ1 - Which datasets are most often used to evaluate negative sampling methods?
+# CQ1 - Which datasets are most often used to evaluate NS methods?
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>

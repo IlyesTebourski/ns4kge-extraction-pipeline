@@ -1,18 +1,18 @@
-# CQ7 - Which articles do not report some training parameters?
+# CQ7 - Which NS methods proposed in the corpus have been evaluated on the fewest datasets and KGE models?
 PREFIX ns4kge: <https://w3id.org/ns4kge/core#>
 PREFIX ns4kge-kge: <https://w3id.org/ns4kge/kge#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
 
-SELECT ?article ?learningRate ?epochs ?batchSize ?embeddingDimension ?nsRatio ?optimizer ?lossFunction ?hardware WHERE {
-  ?article a ns4kge:Article .
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:learningRate ?x }, "ok", "missing") AS ?learningRate)
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:epochs ?x }, "ok", "missing") AS ?epochs)
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:batchSize ?x }, "ok", "missing") AS ?batchSize)
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge-kge:embeddingDimension ?x }, "ok", "missing") AS ?embeddingDimension)
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge-kge:nsRatio ?x }, "ok", "missing") AS ?nsRatio)
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hasOptimizer ?x }, "ok", "missing") AS ?optimizer)
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hasLossFunction ?x }, "ok", "missing") AS ?lossFunction)
-  BIND(IF(EXISTS { ?article ns4kge:hasTrainingSettings/ns4kge:hardware ?x }, "ok", "missing") AS ?hardware)
-  FILTER (?learningRate = "missing" || ?epochs = "missing" || ?batchSize = "missing" || ?embeddingDimension = "missing"
-          || ?nsRatio = "missing" || ?optimizer = "missing" || ?lossFunction = "missing" || ?hardware = "missing")
+SELECT ?ns (COUNT(DISTINCT ?dataset) AS ?nbDatasets) (COUNT(DISTINCT ?kge) AS ?nbKGEModels) (COUNT(DISTINCT ?article) AS ?nbArticles) WHERE {
+  ?proposer ns4kge-kge:proposesNSMethod ?ns .
+  OPTIONAL {
+    ?article ns4kge:hasConfiguration ?config .
+    ?config ns4kge-kge:hasNSMethod ?ns ; ns4kge:hasDataset ?dataset .
+    OPTIONAL { ?config ns4kge-kge:hasKGEModel ?kge }
+  }
 }
-ORDER BY ?article
+GROUP BY ?ns
+HAVING (COUNT(DISTINCT ?article) > 0)   # evaluated in at least one article
+ORDER BY ?nbDatasets ?nbKGEModels ?ns
